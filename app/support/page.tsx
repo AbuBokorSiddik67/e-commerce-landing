@@ -7,8 +7,7 @@ export const metadata: Metadata = { title: 'Support — RADO-FASHION', descripti
 
 const questions = [
   { question: 'How can I check my order status?', answer: <>Visit our <Link href="/track-order">order tracking page</Link> and enter the order number and email used at checkout.</> },
-  { question: 'How does delivery work?', answer: 'We will share delivery updates as your order makes its way to you. Complimentary shipping is available on orders over ৳150.' },
-  { question: 'Can I return or exchange an item?', answer: 'If something is not quite right, please contact us with your order number and we will help you with the next steps.' },
+  { question: 'How does delivery work?', answer: 'We will share delivery updates as your order makes its way to you. Shipping cost inside dhaka 70 taka. Outside dhaka 120 taka.' },  { question: 'Can I return or exchange an item?', answer: 'If something is not quite right, please contact us with your order number and we will help you with the next steps.' },
   { question: 'Need help choosing a size?', answer: 'Send us a note with the piece you are considering and we will be happy to help you find a comfortable fit.' },
 ]
 

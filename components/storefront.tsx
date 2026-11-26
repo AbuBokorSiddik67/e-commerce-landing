@@ -169,10 +169,14 @@ export function Storefront({
   return (
     <main className="storefront">
       <div className="announcement">
-        <span>Complimentary shipping on orders over ৳150</span>
+        <span>Hole country cash on delivery</span>
         <span className="announcement-dot">·</span>
-        <a href="#new-arrivals">
-          Meet the new season <ArrowUpRight aria-hidden="true" />
+        <a
+          href="https://www.facebook.com/radofashion0"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Visit our pacebook page <ArrowUpRight aria-hidden="true" />
         </a>
       </div>
       <StoreHeader
@@ -560,7 +564,7 @@ export function Storefront({
             </span>
             <div>
               <strong>Considered delivery</strong>
-              <p>Complimentary over ৳150</p>
+              <p>Overall Country for you</p>
             </div>
           </div>
           <div className="service-benefit">

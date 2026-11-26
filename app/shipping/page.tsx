@@ -42,7 +42,7 @@ export default function ShippingPage() {
           <div>
             <p className="eyebrow">A LITTLE EXTRA CARE</p>
             <h2>Shipping is on us.</h2>
-            <p>Enjoy complimentary shipping on orders over ৳150. Any delivery charge for other orders is shown clearly at checkout.</p>
+            <p>Enjoy cash on delivery hold country. Any delivery charge for other orders is shown clearly at checkout.</p>
           </div>
         </section>
 

@@ -6,10 +6,18 @@ import { StoreFooter } from '@/components/store-footer'
 
 export async function StorePageLayout({ children }: { children: React.ReactNode }) {
   const categories = await getStoreNavigation()
-  return <div className="storefront">
-    <div className="announcement"><span>Complimentary shipping on orders over ৳150</span><span className="announcement-dot">·</span><Link href="/#new-arrivals">Meet the new season <ArrowUpRight aria-hidden="true" /></Link></div>
-    <StoreHeader categories={categories} />
-    {children}
-    <StoreFooter categories={categories} />
-  </div>
+  return (
+    <div className="storefront">
+      <div className="announcement">
+        <span>Hole country cash on delivery</span>
+        <span className="announcement-dot">·</span>
+        <Link href="https://www.facebook.com/radofashion0" target="_blank" rel="noopener noreferrer">
+          Visit our facebook page <ArrowUpRight aria-hidden="true" />
+        </Link>
+      </div>
+      <StoreHeader categories={categories} />
+      {children}
+      <StoreFooter categories={categories} />
+    </div>
+  );
 }

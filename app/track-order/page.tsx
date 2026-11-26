@@ -6,5 +6,13 @@ export const metadata = { title: 'Track your order — RADO-FASHION', descriptio
 
 export default async function TrackOrderPage() {
   const categories = await getStoreNavigation()
-  return <div className="storefront"><div className="announcement"><span>Complimentary shipping on orders over ৳150</span></div><StoreHeader categories={categories} /><OrderTracking /></div>
+  return (
+    <div className="storefront">
+      <div className="announcement">
+        <span>Hole country cash on delivery</span>
+      </div>
+      <StoreHeader categories={categories} />
+      <OrderTracking />
+    </div>
+  );
 }
