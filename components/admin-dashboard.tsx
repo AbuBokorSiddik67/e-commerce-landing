@@ -23,6 +23,7 @@ import {
   Download,
   Eye,
   LayoutDashboard,
+  LogOut,
   Menu,
   MoreHorizontal,
   Package,
@@ -41,6 +42,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
+import { authClient } from '@/lib/auth-client';
 import type { ProductVariant } from '@/lib/product-types';
 
 type AdminProduct = {
@@ -123,6 +125,7 @@ export function AdminDashboard({
   );
   const [orderFilter, setOrderFilter] = useState('All orders');
   const [notice, setNotice] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
   useEffect(() => {
     if (activeNav !== 'Products') return;
     fetch('/api/admin/taxonomies')
@@ -221,6 +224,23 @@ export function AdminDashboard({
     orderFilter === 'All orders'
       ? orders
       : orders.filter((order) => order.status === orderFilter);
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      const result = await authClient.signOut();
+      if (result?.error) {
+        setNotice('Could not sign out. Please try again.');
+        setSigningOut(false);
+        return;
+      }
+      router.replace('/admin/sign-in');
+      router.refresh();
+    } catch {
+      setNotice('Could not sign out. Please try again.');
+      setSigningOut(false);
+    }
+  }
   async function saveSettings() {
     const value = (id: string) =>
       (
@@ -289,6 +309,14 @@ export function AdminDashboard({
           >
             <Settings />
             <span>Settings</span>
+          </button>
+          <button
+            className="sidebar-link sidebar-signout"
+            onClick={() => void signOut()}
+            disabled={signingOut}
+          >
+            <LogOut />
+            <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
           </button>
         </div>
       </aside>

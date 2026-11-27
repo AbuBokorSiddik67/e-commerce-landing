@@ -1,5 +1,6 @@
 'use client';
 
+import { CartIndicator } from '@/components/cart-indicator';
 import type { NavigationCategory } from '@/lib/store-navigation';
 import { ChevronDown, Menu, Search, ShoppingBag, Truck, X } from 'lucide-react';
 import Link from 'next/link';
@@ -125,14 +126,7 @@ export function StoreHeader({
             <span>Bag ({cartCount})</span>
           </button>
         ) : (
-          <Link
-            className="cart-link"
-            href="/#all-products"
-            aria-label="Shop the collection"
-          >
-            <ShoppingBag />
-            <span>Shop</span>
-          </Link>
+          <CartIndicator />
         )}
       </div>
       {menuOpen && (

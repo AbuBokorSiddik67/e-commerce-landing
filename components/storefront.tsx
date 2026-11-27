@@ -2,13 +2,26 @@
 
 import { StoreFooter } from '@/components/store-footer';
 import { StoreHeader } from '@/components/store-header';
+import {
+  addCartLine,
+  CART_UPDATED_EVENT,
+  type CartLine,
+  cartItemKey,
+  getCartCount,
+  readCart,
+  writeCart,
+} from '@/lib/cart';
 import type { NavigationCategory } from '@/lib/store-navigation';
 import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ChevronLeft,
   Headphones,
+  LoaderCircle,
   MessageCircle,
+  Minus,
+  Plus,
   RotateCcw,
   ShoppingBag,
   Truck,
@@ -16,7 +29,7 @@ import {
 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 type StoreProduct = {
   name: string;
@@ -30,14 +43,7 @@ type StoreProduct = {
   stock: number;
   variants: { color: string; images: string[]; sizes: string[] }[];
 };
-type CartLine = {
-  product: StoreProduct;
-  quantity: number;
-  color: string;
-  size: string;
-};
-const cartItemKey = (item: CartLine) =>
-  JSON.stringify([item.product.sku, item.color, item.size]);
+const CHECKOUT_KEY_STORAGE = 'rado-fashion-checkout-key';
 
 export function Storefront({
   products,
@@ -47,18 +53,31 @@ export function Storefront({
   categories: NavigationCategory[];
 }) {
   const [cartItems, setCartItems] = useState<CartLine[]>([]);
+  const [cartLoaded, setCartLoaded] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [placedOrder, setPlacedOrder] = useState('');
+  const [placedOrderTotal, setPlacedOrderTotal] = useState(0);
   const [deliveryArea, setDeliveryArea] = useState('');
+  const [checkoutDraft, setCheckoutDraft] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    address: '',
+  });
+  const handledUrlRef = useRef(false);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const submittingRef = useRef(false);
+  const checkoutKeyRef = useRef('');
   const deliveryCharges: Record<string, number> = {
     inside_dhaka: 70,
     outside_dhaka: 120,
   };
 
   const deliveryCharge = deliveryCharges[deliveryArea] ?? 0;
-  const cartCount = cartItems.reduce((count, item) => count + item.quantity, 0);
+  const cartCount = getCartCount(cartItems);
 
   const subtotal = cartItems.reduce(
     (total, item) =>
@@ -82,58 +101,132 @@ export function Storefront({
     [query, selectedCategory, selectedCollection, products],
   );
   useEffect(() => {
+    setCartItems(readCart());
+    setCartLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!cartLoaded) return;
+    writeCart(cartItems);
+  }, [cartItems, cartLoaded]);
+
+  useEffect(() => {
+    const sync = () => setCartItems(readCart());
+    window.addEventListener('storage', sync);
+    window.addEventListener(CART_UPDATED_EVENT, sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener(CART_UPDATED_EVENT, sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (handledUrlRef.current) return;
+    handledUrlRef.current = true;
     const params = new URLSearchParams(window.location.search);
     const sku = params.get('addToBag');
     setQuery(params.get('search') || '');
     setSelectedCategory(params.get('category') || '');
     setSelectedCollection(params.get('collection') || '');
-    if (!sku) return;
-    const product = products.find((item) => item.sku === sku);
-    if (product) {
-      const quantity = Math.min(
-        product.stock,
-        Math.max(1, Number(params.get('quantity')) || 1),
-      );
-      const color =
-        params.get('color') || product.variants[0]?.color || 'Original';
-      const variant = product.variants.find((item) => item.color === color);
-      const size = params.get('size') || variant?.sizes[0] || 'One size';
-      if (
-        !product.variants.length ||
-        (variant && variant.sizes.includes(size))
-      ) {
-        const line: CartLine = {
-          product,
-          quantity,
-          color: variant?.color || 'Original',
-          size: variant?.sizes.includes(size) ? size : 'One size',
-        };
-        const key = cartItemKey(line);
-        setCartItems((items) => {
-          const existing = items.find((item) => cartItemKey(item) === key);
-          return existing
-            ? items.map((item) =>
-                cartItemKey(item) === key
-                  ? {
-                      ...item,
-                      quantity: Math.min(
-                        product.stock,
-                        item.quantity + quantity,
-                      ),
-                    }
-                  : item,
-              )
-            : [...items, line];
-        });
-        setCartOpen(true);
+    if (sku) {
+      const product = products.find((item) => item.sku === sku);
+      if (product) {
+        const quantity = Math.min(
+          product.stock,
+          Math.max(1, Number(params.get('quantity')) || 1),
+        );
+        const color =
+          params.get('color') || product.variants[0]?.color || 'Original';
+        const variant = product.variants.find((item) => item.color === color);
+        const size = params.get('size') || variant?.sizes[0] || 'One size';
+        if (
+          !product.variants.length ||
+          (variant && variant.sizes.includes(size))
+        ) {
+          setCartItems(
+            addCartLine({
+              product,
+              quantity,
+              color: variant?.color || 'Original',
+              size: variant?.sizes.includes(size) ? size : 'One size',
+            }),
+          );
+          setCartOpen(true);
+        }
       }
     }
-    window.history.replaceState(null, '', '/');
+    if (params.get('cart') === 'open') setCartOpen(true);
+    const cleanParams = new URLSearchParams(params);
+    for (const key of ['addToBag', 'quantity', 'color', 'size', 'cart'])
+      cleanParams.delete(key);
+    const search = cleanParams.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`,
+    );
   }, [products]);
+
+  useEffect(() => {
+    if (!cartOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCartOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [cartOpen]);
+
+  useEffect(() => {
+    if (!cartOpen) return;
+    drawerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [cartOpen, checkoutOpen, placedOrder]);
+
+  function getCheckoutKey() {
+    if (!checkoutKeyRef.current) {
+      checkoutKeyRef.current =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+    return checkoutKeyRef.current;
+  }
+
+  function updateQuantity(key: string, nextQuantity: number) {
+    checkoutKeyRef.current = '';
+    setCartItems((items) =>
+      items.map((item) => {
+        if (cartItemKey(item) !== key) return item;
+        const maximum = Math.min(
+          20,
+          Math.max(1, item.product.stock || 1),
+        );
+        return {
+          ...item,
+          quantity: Math.max(1, Math.min(nextQuantity, maximum)),
+        };
+      }),
+    );
+  }
+
+  function removeLine(key: string) {
+    checkoutKeyRef.current = '';
+    setCartItems((items) =>
+      items.filter((item) => cartItemKey(item) !== key),
+    );
+  }
 
   async function placeOrder(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setCheckoutMessage('');
+    setSubmitting(true);
+    const idempotencyKey = getCheckoutKey();
     const form = new FormData(event.currentTarget);
     try {
       const response = await fetch('/api/orders', {
@@ -145,6 +238,7 @@ export function Storefront({
           phone: form.get('phone'),
           address: form.get('address'),
           deliveryArea,
+          idempotencyKey,
           items: cartItems.map(({ product, quantity, color, size }) => ({
             sku: product.sku,
             quantity,
@@ -159,10 +253,17 @@ export function Storefront({
         return;
       }
       setPlacedOrder(result.orderNumber);
+      setPlacedOrderTotal(Number(result.total) || cartTotal);
       setCartItems([]);
       setCheckoutOpen(false);
+      setCheckoutDraft({ name: '', email: '', phone: '', address: '' });
+      setDeliveryArea('');
+      checkoutKeyRef.current = '';
     } catch {
       setCheckoutMessage('Could not place your order. Please try again.');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -310,15 +411,30 @@ export function Storefront({
           <section
             className="bag-drawer"
             id="shopping-bag"
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="bag-title"
           >
             <header>
               <div>
-                <p className="eyebrow">YOUR SELECTION</p>
+                <p className="eyebrow">
+                  {placedOrder
+                    ? 'ORDER CONFIRMED'
+                    : checkoutOpen
+                      ? 'DELIVERY DETAILS'
+                      : 'YOUR SELECTION'}
+                </p>
                 <h2 id="bag-title">
-                  Shopping bag <span>({cartCount})</span>
+                  {placedOrder ? (
+                    'Thank you'
+                  ) : checkoutOpen ? (
+                    'Delivery details'
+                  ) : (
+                    <>
+                      Shopping bag <span>({cartCount})</span>
+                    </>
+                  )}
                 </h2>
               </div>
               <button
@@ -332,20 +448,36 @@ export function Storefront({
             </header>
             {placedOrder ? (
               <div className="order-confirmation" role="status">
-                <Check />
-                <h3>Your order is on its way.</h3>
+                <span className="confirmation-icon">
+                  <Check />
+                </span>
+                <p className="eyebrow">ORDER CONFIRMED</p>
+                <h3>Thank you — your order is placed.</h3>
                 <p>
                   Order number: <strong>{placedOrder}</strong>
                 </p>
-                <p>Payment is due by cash on delivery.</p>
-                <Link className="text-link" href="/track-order">
-                  Track this order <ArrowRight />
+                <div className="confirmation-summary">
+                  <span>Pay on delivery</span>
+                  <strong>
+                    ৳
+                    {placedOrderTotal.toLocaleString('en-BD', {
+                      minimumFractionDigits: 2,
+                    })}
+                  </strong>
+                </div>
+                <p className="confirmation-note">
+                  We will call you shortly to confirm your delivery details.
+                  Please keep the exact amount ready for our delivery partner.
+                </p>
+                <Link className="button-dark confirmation-track" href="/track-order">
+                  Track your order <ArrowRight />
                 </Link>
                 <button
                   type="button"
                   className="cancel-button"
                   onClick={() => {
                     setPlacedOrder('');
+                    setPlacedOrderTotal(0);
                     setCartOpen(false);
                   }}
                 >
@@ -354,158 +486,308 @@ export function Storefront({
               </div>
             ) : cartItems.length ? (
               <>
-                <ul className="bag-list">
-                  {cartItems.map(({ product, quantity, color, size }) => (
-                    <li key={cartItemKey({ product, quantity, color, size })}>
-                      <Image
-                        src={
-                          product.variants.find(
-                            (variant) => variant.color === color,
-                          )?.images[0] ||
-                          product.image ||
-                          'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/p2-bKXe7GzbqSg8pBeu9njoqWY6gogYTE.jpeg'
-                        }
-                        alt=""
-                        width={70}
-                        height={88}
-                      />
-                      <div>
-                        <strong>{product.name}</strong>
-                        <span>
-                          {color} · {size}
-                        </span>
-                        <span>Qty {quantity}</span>
-                      </div>
-                      <b>
-                        ৳
-                        {(
-                          (product.salePrice ?? product.price) * quantity
-                        ).toLocaleString('en-BD', { minimumFractionDigits: 2 })}
-                      </b>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCartItems((items) =>
-                            items.filter(
-                              (item) =>
-                                cartItemKey(item) !==
-                                cartItemKey({ product, quantity, color, size }),
-                            ),
-                          )
-                        }
-                        aria-label={`Remove ${product.name}, ${color}, size ${size}`}
-                      >
-                        <X />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <div className="bag-total">
-                  <span>Subtotal</span>
-                  <strong>৳{subtotal.toLocaleString('en-BD')}</strong>
-                </div>
-
-                <div className="bag-total">
-                  <span>Delivery Charge</span>
-                  <strong>৳{deliveryCharge.toLocaleString('en-BD')}</strong>
-                </div>
-
-                <div className="bag-total">
-                  <span>Total</span>
-                  <strong>৳{cartTotal.toLocaleString('en-BD')}</strong>
-                </div>
+                <ol className="checkout-steps" aria-label="Checkout progress">
+                  <li className={checkoutOpen ? 'done' : 'active'}>
+                    <span>{checkoutOpen ? <Check /> : '1'}</span>
+                    Bag
+                  </li>
+                  <li className={checkoutOpen ? 'active' : ''}>
+                    <span>2</span>
+                    Delivery
+                  </li>
+                </ol>
+                {!checkoutOpen && (
+                  <>
+                    <ul className="bag-list">
+                      {cartItems.map((item) => {
+                        const key = cartItemKey(item);
+                        const maximum = Math.min(
+                          20,
+                          Math.max(1, item.product.stock || 1),
+                        );
+                        return (
+                          <li key={key}>
+                            <Image
+                              src={
+                                item.product.variants.find(
+                                  (variant) => variant.color === item.color,
+                                )?.images[0] ||
+                                item.product.image ||
+                                'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/p2-bKXe7GzbqSg8pBeu9njoqWY6gogYTE.jpeg'
+                              }
+                              alt=""
+                              width={70}
+                              height={88}
+                            />
+                            <div>
+                              <strong>{item.product.name}</strong>
+                              <span>
+                                {item.color} · {item.size}
+                              </span>
+                              <div className="bag-quantity">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateQuantity(key, item.quantity - 1)
+                                  }
+                                  disabled={item.quantity <= 1}
+                                  aria-label={`Decrease quantity of ${item.product.name}`}
+                                >
+                                  <Minus />
+                                </button>
+                                <span aria-live="polite">{item.quantity}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateQuantity(key, item.quantity + 1)
+                                  }
+                                  disabled={item.quantity >= maximum}
+                                  aria-label={`Increase quantity of ${item.product.name}`}
+                                >
+                                  <Plus />
+                                </button>
+                              </div>
+                            </div>
+                            <b>
+                              ৳
+                              {(
+                                (item.product.salePrice ?? item.product.price) *
+                                item.quantity
+                              ).toLocaleString('en-BD', {
+                                minimumFractionDigits: 2,
+                              })}
+                            </b>
+                            <button
+                              type="button"
+                              onClick={() => removeLine(key)}
+                              aria-label={`Remove ${item.product.name}, ${item.color}, size ${item.size}`}
+                            >
+                              <X />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <div className="bag-total">
+                      <span>
+                        Subtotal · {cartCount}{' '}
+                        {cartCount === 1 ? 'item' : 'items'}
+                      </span>
+                      <strong>৳{subtotal.toLocaleString('en-BD')}</strong>
+                    </div>
+                    <div className="bag-total">
+                      <span>Delivery</span>
+                      <strong>
+                        {deliveryArea
+                          ? `৳${deliveryCharge.toLocaleString('en-BD')}`
+                          : 'Selected at next step'}
+                      </strong>
+                    </div>
+                    <div className="bag-total bag-grand-total">
+                      <span>Total</span>
+                      <strong>৳{cartTotal.toLocaleString('en-BD')}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="button-dark bag-checkout"
+                      onClick={() => {
+                        setCheckoutOpen(true);
+                        setCheckoutMessage('');
+                      }}
+                    >
+                      Continue to delivery <ArrowRight />
+                    </button>
+                    <p className="bag-secure">
+                      <Truck aria-hidden="true" />
+                      Cash on delivery available all over Bangladesh.
+                    </p>
+                  </>
+                )}
                 {checkoutMessage && (
                   <p className="auth-error" role="alert">
                     {checkoutMessage}
                   </p>
                 )}
-                {checkoutOpen ? (
+                {checkoutOpen && (
                   <form className="cod-checkout" onSubmit={placeOrder}>
-                    <p className="eyebrow">CASH ON DELIVERY</p>
-                    <label className="admin-field">
-                      Full name
-                      <input
-                        name="name"
-                        required
-                        maxLength={120}
-                        autoComplete="name"
-                      />
-                    </label>
-                    <label className="admin-field">
-                      Email address (optional)
-                      <input
-                        name="email"
-                        type="email"
-                        maxLength={254}
-                        autoComplete="email"
-                      />
-                    </label>
-                    <label className="admin-field">
-                      Phone number
-                      <input
-                        name="phone"
-                        type="tel"
-                        required
-                        maxLength={30}
-                        autoComplete="tel"
-                        placeholder="01XXXXXXXXX"
-                      />
-                    </label>
-                    <label className="admin-field">
-                      Delivery address
-                      <textarea
-                        name="address"
-                        required
-                        minLength={8}
-                        maxLength={500}
-                        autoComplete="street-address"
-                        placeholder="House, road, area, district"
-                      />
-                    </label>
-                    <label className="admin-field">
-                      Select delivery area
-                      <select
-                        name="deliveryArea"
-                        required
-                        value={deliveryArea}
-                        onChange={(event) =>
-                          setDeliveryArea(event.target.value)
+                    <div className="checkout-heading">
+                      <p className="eyebrow">STEP 2 · DELIVERY DETAILS</p>
+                      <h3>Where should we send it?</h3>
+                      <p>
+                        We will call before delivery. Pay in cash when your
+                        order arrives.
+                      </p>
+                    </div>
+                    <div className="checkout-fields">
+                      <label className="admin-field">
+                        Full name
+                        <input
+                          name="name"
+                          required
+                          maxLength={120}
+                          autoComplete="name"
+                          value={checkoutDraft.name}
+                          onChange={(event) =>
+                            setCheckoutDraft((draft) => ({
+                              ...draft,
+                              name: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="admin-field">
+                        Phone number
+                        <input
+                          name="phone"
+                          type="tel"
+                          required
+                          minLength={7}
+                          maxLength={30}
+                          autoComplete="tel"
+                          placeholder="01XXXXXXXXX"
+                          value={checkoutDraft.phone}
+                          onChange={(event) =>
+                            setCheckoutDraft((draft) => ({
+                              ...draft,
+                              phone: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="admin-field">
+                        Email address <small>(optional)</small>
+                        <input
+                          name="email"
+                          type="email"
+                          maxLength={254}
+                          autoComplete="email"
+                          value={checkoutDraft.email}
+                          onChange={(event) =>
+                            setCheckoutDraft((draft) => ({
+                              ...draft,
+                              email: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="admin-field">
+                        Delivery address
+                        <textarea
+                          name="address"
+                          required
+                          minLength={8}
+                          maxLength={500}
+                          autoComplete="street-address"
+                          placeholder="House, road, area, district"
+                          value={checkoutDraft.address}
+                          onChange={(event) =>
+                            setCheckoutDraft((draft) => ({
+                              ...draft,
+                              address: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <fieldset className="delivery-options">
+                      <legend>Delivery area</legend>
+                      <label
+                        className={
+                          deliveryArea === 'inside_dhaka' ? 'selected' : ''
                         }
                       >
-                        <option value="">Select an option</option>
-                        <option value="inside_dhaka">Inside Dhaka</option>
-                        <option value="outside_dhaka">Outside Dhaka</option>
-                      </select>
-                    </label>
-                    <p className="checkout-unavailable">
-                      Pay ৳
-                      {cartTotal.toLocaleString('en-BD', {
-                        minimumFractionDigits: 2,
-                      })}{' '}
-                      in cash when your order arrives.
+                        <input
+                          type="radio"
+                          name="deliveryArea"
+                          value="inside_dhaka"
+                          required
+                          checked={deliveryArea === 'inside_dhaka'}
+                          onChange={() => setDeliveryArea('inside_dhaka')}
+                        />
+                        <span>
+                          <strong>Inside Dhaka</strong>
+                          <small>Usually delivered in 1–2 days</small>
+                        </span>
+                        <b>৳70</b>
+                      </label>
+                      <label
+                        className={
+                          deliveryArea === 'outside_dhaka' ? 'selected' : ''
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="deliveryArea"
+                          value="outside_dhaka"
+                          checked={deliveryArea === 'outside_dhaka'}
+                          onChange={() => setDeliveryArea('outside_dhaka')}
+                        />
+                        <span>
+                          <strong>Outside Dhaka</strong>
+                          <small>Usually delivered in 2–4 days</small>
+                        </span>
+                        <b>৳120</b>
+                      </label>
+                    </fieldset>
+                    <div className="checkout-summary">
+                      <div>
+                        <span>
+                          Items · {cartCount}{' '}
+                          {cartCount === 1 ? 'piece' : 'pieces'}
+                        </span>
+                        <strong>৳{subtotal.toLocaleString('en-BD')}</strong>
+                      </div>
+                      <div>
+                        <span>Delivery charge</span>
+                        <strong>
+                          {deliveryArea
+                            ? `৳${deliveryCharge.toLocaleString('en-BD')}`
+                            : 'Select an area'}
+                        </strong>
+                      </div>
+                      <div className="checkout-grand-total">
+                        <span>Total to pay on delivery</span>
+                        <strong>
+                          ৳
+                          {cartTotal.toLocaleString('en-BD', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </strong>
+                      </div>
+                    </div>
+                    <p className="checkout-note">
+                      <Truck aria-hidden="true" />
+                      Cash on delivery — no advance payment needed.
                     </p>
-                    <button type="submit" className="button-dark bag-checkout">
-                      Place order
+                    <button
+                      type="submit"
+                      className="button-dark bag-checkout"
+                      disabled={submitting || !deliveryArea}
+                    >
+                      {submitting ? (
+                        <>
+                          <LoaderCircle className="spin" aria-hidden="true" />
+                          Placing your order…
+                        </>
+                      ) : (
+                        <>
+                          Confirm order · ৳
+                          {cartTotal.toLocaleString('en-BD')}
+                        </>
+                      )}
                     </button>
                     <button
                       type="button"
-                      className="cancel-button"
+                      className="cancel-button checkout-back"
                       onClick={() => {
                         setCheckoutOpen(false);
                         setCheckoutMessage('');
                       }}
                     >
+                      <ChevronLeft aria-hidden="true" />
                       Back to bag
                     </button>
                   </form>
-                ) : (
-                  <button
-                    type="button"
-                    className="button-dark bag-checkout"
-                    onClick={() => setCheckoutOpen(true)}
-                  >
-                    Continue to delivery
-                  </button>
                 )}
               </>
             ) : (

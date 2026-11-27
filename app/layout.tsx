@@ -4,10 +4,15 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'RADO-FASHION — Considered modestwear',
-  description: 'Thoughtful modest fashion for everyday living. Discover considered layers, natural textures, and modern silhouettes at RADO-FASHION.',
+  description:
+    'Thoughtful modest fashion for everyday living. Discover considered layers, natural textures, and modern silhouettes at RADO-FASHION.',
   applicationName: 'RADO-FASHION',
   robots: { index: true, follow: true },
-  twitter: { card: 'summary_large_image', title: 'RADO-FASHION — Considered modestwear', description: 'Considered layers. Natural textures. Made to move with you.' },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'RADO-FASHION — Considered modestwear',
+    description: 'Considered layers. Natural textures. Made to move with you.',
+  },
 
   generator: 'Next.js',
   openGraph: {
@@ -18,21 +23,21 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       {
-        url: '/icon-light-32x32.png',
+        url: '/favicon.jpg',
         media: '(prefers-color-scheme: light)',
       },
       {
-        url: '/icon-dark-32x32.png',
+        url: '/favicon.jpg',
         media: '(prefers-color-scheme: dark)',
       },
       {
-        url: '/icon.svg',
+        url: '/favicon.jpg',
         type: 'image/svg+xml',
       },
     ],
-    apple: '/apple-icon.png',
+    apple: '/favicon.jpg',
   },
-}
+};
 
 export const viewport: Viewport = {
   colorScheme: 'light dark',

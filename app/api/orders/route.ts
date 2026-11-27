@@ -26,6 +26,10 @@ export async function POST(request: Request) {
   const phoneDigits = phone.replace(/\D/g, '');
   const address =
     typeof body.address === 'string' ? body.address.trim().slice(0, 500) : '';
+  const idempotencyKey =
+    typeof body.idempotencyKey === 'string'
+      ? body.idempotencyKey.trim().slice(0, 100)
+      : '';
   const requested = Array.isArray(body.items) ? body.items : [];
   if (
     !name ||
@@ -115,7 +119,7 @@ export async function POST(request: Request) {
   try {
     await client.query('BEGIN');
     await client.query(
-      "ALTER TABLE store_orders ADD COLUMN IF NOT EXISTS customer_phone text, ADD COLUMN IF NOT EXISTS shipping_address text, ADD COLUMN IF NOT EXISTS items jsonb, ADD COLUMN IF NOT EXISTS payment_method text NOT NULL DEFAULT 'Cash on delivery'",
+      "ALTER TABLE store_orders ADD COLUMN IF NOT EXISTS customer_phone text, ADD COLUMN IF NOT EXISTS shipping_address text, ADD COLUMN IF NOT EXISTS items jsonb, ADD COLUMN IF NOT EXISTS payment_method text NOT NULL DEFAULT 'Cash on delivery', ADD COLUMN IF NOT EXISTS idempotency_key text",
     );
     await client.query(
       'ALTER TABLE store_orders ALTER COLUMN customer_email DROP NOT NULL',
@@ -135,6 +139,30 @@ export async function POST(request: Request) {
       );
     }
     const userId = userResult.rows[0].id;
+    if (idempotencyKey) {
+      // Serialize repeated submissions of the same checkout so a slow network
+      // or double click can never create more than one order.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`${userId}:${idempotencyKey}`],
+      );
+      const existingOrder = await client.query(
+        'SELECT order_number, total FROM store_orders WHERE "userId" = $1 AND idempotency_key = $2 LIMIT 1',
+        [userId, idempotencyKey],
+      );
+      if (existingOrder.rowCount) {
+        await client.query('ROLLBACK');
+        return NextResponse.json(
+          {
+            orderNumber: existingOrder.rows[0].order_number,
+            total: Number(existingOrder.rows[0].total),
+            currency: 'BDT',
+            duplicate: true,
+          },
+          { status: 200 },
+        );
+      }
+    }
     const skuList = [...quantitiesBySku.keys()];
     const productResult = await client.query(
       'SELECT id, sku, name, price, sale_price, stock, image_url, variants FROM store_products WHERE "userId" = $1 AND status = $2 AND sku = ANY($3::text[]) FOR UPDATE',
@@ -221,7 +249,7 @@ export async function POST(request: Request) {
       );
     const orderNumber = `JEN-${randomBytes(4).toString('hex').toUpperCase()}`;
     await client.query(
-      'INSERT INTO store_orders (id, "userId", order_number, customer_name, customer_email, subtotal, total, status, delivery_charge, customer_phone, shipping_address, items, payment_method) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)',
+      'INSERT INTO store_orders (id, "userId", order_number, customer_name, customer_email, subtotal, total, status, delivery_charge, customer_phone, shipping_address, items, payment_method, idempotency_key) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)',
       [
         userId,
         orderNumber,
@@ -235,6 +263,7 @@ export async function POST(request: Request) {
         address,
         JSON.stringify(items),
         'Cash on delivery',
+        idempotencyKey || null,
       ],
     );
     await client.query('COMMIT');

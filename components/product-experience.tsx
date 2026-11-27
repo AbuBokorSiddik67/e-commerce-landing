@@ -1,7 +1,8 @@
 'use client';
 
+import { addCartLine } from '@/lib/cart';
 import type { ProductVariant } from '@/lib/product-types';
-import { ArrowRight, Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
+import { ArrowRight, Check, Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -32,6 +33,7 @@ export function ProductExperience({ product }: { product: Product }) {
   const [selectedSize, setSelectedSize] = useState(variants[0].sizes[0]);
   const [activeImage, setActiveImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [added, setAdded] = useState(false);
   const selectedVariant =
     variants.find((variant) => variant.color === selectedColor) ?? variants[0];
   const gallery = selectedVariant.images.length
@@ -47,6 +49,17 @@ export function ProductExperience({ product }: { product: Product }) {
     setSelectedColor(nextVariant.color);
     setSelectedSize(nextVariant.sizes[0]);
     setActiveImage(0);
+    setAdded(false);
+  }
+
+  function addToBag() {
+    addCartLine({
+      product,
+      quantity,
+      color: selectedColor,
+      size: selectedSize,
+    });
+    setAdded(true);
   }
 
   return (
@@ -154,7 +167,10 @@ export function ProductExperience({ product }: { product: Product }) {
                 key={size}
                 className={`detail-option-chip size-chip ${selectedSize === size ? 'selected' : ''}`}
                 aria-pressed={selectedSize === size}
-                onClick={() => setSelectedSize(size)}
+                onClick={() => {
+                  setSelectedSize(size);
+                  setAdded(false);
+                }}
               >
                 {size}
               </button>
@@ -171,7 +187,10 @@ export function ProductExperience({ product }: { product: Product }) {
             <button
               type="button"
               aria-label="Decrease quantity"
-              onClick={() => setQuantity((value) => Math.max(1, value - 1))}
+              onClick={() => {
+                setQuantity((value) => Math.max(1, value - 1));
+                setAdded(false);
+              }}
               disabled={quantity <= 1}
             >
               <Minus />
@@ -180,33 +199,45 @@ export function ProductExperience({ product }: { product: Product }) {
             <button
               type="button"
               aria-label="Increase quantity"
-              onClick={() =>
-                setQuantity((value) => Math.min(product.stock, value + 1))
-              }
+              onClick={() => {
+                setQuantity((value) => Math.min(product.stock, value + 1));
+                setAdded(false);
+              }}
               disabled={quantity >= product.stock}
             >
               <Plus />
             </button>
           </div>
           {product.stock > 0 ? (
-            <Link
+            <button
+              type="button"
               className="button-dark detail-add-button"
-              href={`/?addToBag=${encodeURIComponent(product.sku)}&quantity=${quantity}&color=${encodeURIComponent(selectedColor)}&size=${encodeURIComponent(selectedSize)}`}
+              onClick={addToBag}
             >
               <ShoppingBag /> Add to bag
-            </Link>
+            </button>
           ) : (
             <button className="button-dark detail-add-button" disabled>
               Out of stock
             </button>
           )}
         </div>
+        {added && (
+          <div className="detail-add-feedback" role="status">
+            <Check aria-hidden="true" />
+            <span>
+              {quantity} {quantity === 1 ? 'piece' : 'pieces'} added to your
+              bag.
+            </span>
+            <Link href="/?cart=open">View bag</Link>
+          </div>
+        )}
         <div className="detail-delivery">
           <Truck />
           <span>
             <strong>A little more considered.</strong>
             <small>
-              Complimentary delivery on orders over ৳150 · Easy returns within
+              Cash on delivery hole country · Easy returns within
               30 days.
             </small>
           </span>
