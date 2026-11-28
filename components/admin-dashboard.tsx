@@ -1,73 +1,102 @@
 'use client';
 
-import { CatalogManager } from '@/components/catalog-manager';
-import { ProductEditor } from '@/components/product-editor';
+import dynamic from 'next/dynamic';
 import {
-  ORDER_STATUSES,
-  statusBadgeClass,
-  statusLabel,
-} from '@/lib/order-status';
-import {
-  Activity,
-  ArrowDownRight,
-  ArrowRight,
   ArrowUpRight,
-  Bell,
   Boxes,
-  CalendarDays,
   Check,
-  ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ClipboardList,
   Download,
   Eye,
   LayoutDashboard,
+  LoaderCircle,
   LogOut,
   Menu,
-  MoreHorizontal,
   Package,
   Plus,
-  Search,
   Settings,
-  ShieldCheck,
-  ShoppingBag,
-  SlidersHorizontal,
   Tag,
-  Trash2,
   TrendingUp,
   X,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 
+import type {
+  AdminOrder,
+  AdminProduct,
+  AdminSettings,
+} from '@/components/admin/types';
 import { authClient } from '@/lib/auth-client';
-import type { ProductVariant } from '@/lib/product-types';
+import {
+  adminSectionSlug,
+  type AdminSection,
+} from '@/lib/admin-sections';
+import { ADMIN_PAGE_SIZE } from '@/lib/admin-pagination';
+import { ORDER_STATUSES, statusLabel } from '@/lib/order-status';
 
-type AdminProduct = {
-  id: string;
-  name: string;
-  sku: string;
-  category: string;
-  collection: string;
-  description: string;
-  price: number;
-  salePrice: number | null;
-  stock: number;
-  status: string;
-  image: string;
-  variants: ProductVariant[];
-};
-type AdminOrder = {
-  id: string;
-  customer: string;
-  date: string;
-  total: string;
-  status: string;
-};
-const fallbackProductImage =
-  'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/p2-bKXe7GzbqSg8pBeu9njoqWY6gogYTE.jpeg';
+const OverviewPanel = dynamic(
+  () =>
+    import('@/components/admin/overview-panel').then(
+      (module) => module.OverviewPanel,
+    ),
+  { loading: () => <PanelLoading /> },
+);
+const OrdersPanel = dynamic(
+  () =>
+    import('@/components/admin/orders-panel').then(
+      (module) => module.OrdersPanel,
+    ),
+  { loading: () => <PanelLoading /> },
+);
+const ProductsPanel = dynamic(
+  () =>
+    import('@/components/admin/products-panel').then(
+      (module) => module.ProductsPanel,
+    ),
+  { loading: () => <PanelLoading /> },
+);
+const MarketingPanel = dynamic(
+  () =>
+    import('@/components/admin/marketing-panel').then(
+      (module) => module.MarketingPanel,
+    ),
+  { loading: () => <PanelLoading /> },
+);
+const SettingsPanel = dynamic(
+  () =>
+    import('@/components/admin/settings-panel').then(
+      (module) => module.SettingsPanel,
+    ),
+  { loading: () => <PanelLoading /> },
+);
+const CatalogManager = dynamic(
+  () =>
+    import('@/components/catalog-manager').then(
+      (module) => module.CatalogManager,
+    ),
+  {
+    ssr: false,
+    loading: () => <PanelLoading />,
+  },
+);
+const ProductEditor = dynamic(
+  () =>
+    import('@/components/product-editor').then((module) => module.ProductEditor),
+  { ssr: false },
+);
+
+function PanelLoading() {
+  return <p className="subtle-card-text">Loading…</p>;
+}
+
 const navItems = [
   { label: 'Overview', icon: LayoutDashboard },
   { label: 'Orders', icon: ClipboardList },
@@ -77,27 +106,27 @@ const navItems = [
 ];
 const periods = ['7 days', '30 days', '90 days', '12 months'];
 
-type AdminSettings = {
-  storeName: string;
-  storeUrl: string;
-  contactEmail: string;
-  currency: string;
-  seoTitle: string;
-  seoDescription: string;
-  analyticsId: string;
-};
-
 export function AdminDashboard({
+  initialSection,
   initialProducts,
+  initialProductTotal,
+  productStock,
+  lowStockCount,
   initialOrders,
+  initialOrderTotal,
   dailyRevenue,
   grossRevenue,
   orderCount,
   confirmedOrderCount,
   settings,
 }: {
+  initialSection: AdminSection;
   initialProducts: AdminProduct[];
+  initialProductTotal: number;
+  productStock: number;
+  lowStockCount: number;
   initialOrders: AdminOrder[];
+  initialOrderTotal: number;
   dailyRevenue: number[];
   grossRevenue: number;
   orderCount: number;
@@ -105,27 +134,58 @@ export function AdminDashboard({
   settings: AdminSettings;
 }) {
   const router = useRouter();
-  const [activeNav, setActiveNav] = useState('Overview');
+  const [isRefreshing, startRefresh] = useTransition();
+  const [activeNav, setActiveNav] = useState<string>(initialSection);
   const [period, setPeriod] = useState('30 days');
   const [rangeOpen, setRangeOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [productSearch, setProductSearch] = useState('');
+
   const [products, setProducts] = useState(initialProducts);
+  const [productTotal, setProductTotal] = useState(initialProductTotal);
+  const [productPage, setProductPage] = useState(1);
+  const [productPageCount, setProductPageCount] = useState(
+    Math.max(1, Math.ceil(initialProductTotal / ADMIN_PAGE_SIZE)),
+  );
+  const [productSearch, setProductSearch] = useState('');
+  const [category, setCategory] = useState('All categories');
+  const [productsLoading, setProductsLoading] = useState(false);
   const [catalogCategories, setCatalogCategories] = useState<string[]>([]);
   const [catalogCollections, setCatalogCollections] = useState<string[]>([]);
+
   const [orders, setOrders] = useState(initialOrders);
+  const [orderTotal, setOrderTotal] = useState(initialOrderTotal);
+  const [orderPage, setOrderPage] = useState(1);
+  const [orderPageCount, setOrderPageCount] = useState(
+    Math.max(1, Math.ceil(initialOrderTotal / ADMIN_PAGE_SIZE)),
+  );
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderFilter, setOrderFilter] = useState('All orders');
+  const [ordersLoading, setOrdersLoading] = useState(false);
+
   const [statusOrder, setStatusOrder] = useState<AdminOrder | null>(null);
   const [updatingOrder, setUpdatingOrder] = useState<string | null>(null);
   const [reportPending, setReportPending] = useState(false);
-  const [category, setCategory] = useState('All categories');
   const [saved, setSaved] = useState(false);
   const [productModal, setProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(
     null,
   );
-  const [orderFilter, setOrderFilter] = useState('All orders');
   const [notice, setNotice] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+
+  const productsInitialised = useRef(false);
+  const ordersInitialised = useRef(false);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', adminSectionSlug(activeNav));
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${url.pathname}?${url.searchParams.toString()}${url.hash}`,
+    );
+  }, [activeNav]);
+
   useEffect(() => {
     if (activeNav !== 'Products') return;
     fetch('/api/admin/taxonomies')
@@ -148,9 +208,105 @@ export function AdminDashboard({
       })
       .catch(() => undefined);
   }, [activeNav]);
+
+  const loadProducts = useCallback(
+    async (signal?: AbortSignal) => {
+      setProductsLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: String(productPage),
+          search: productSearch,
+          category,
+        });
+        const response = await fetch(`/api/admin/products?${params}`, {
+          signal,
+        });
+        if (!response.ok) throw new Error('Could not load products');
+        const result = (await response.json()) as {
+          products: AdminProduct[];
+          total: number;
+          page: number;
+          pageCount: number;
+        };
+        setProducts(result.products);
+        setProductTotal(result.total);
+        setProductPageCount(result.pageCount);
+        if (result.page !== productPage) setProductPage(result.page);
+      } catch (error) {
+        if ((error as Error).name !== 'AbortError') {
+          setNotice('Could not load products. Please try again.');
+        }
+      } finally {
+        setProductsLoading(false);
+      }
+    },
+    [category, productPage, productSearch],
+  );
+
+  const loadOrders = useCallback(
+    async (signal?: AbortSignal) => {
+      setOrdersLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: String(orderPage),
+          search: orderSearch,
+          status: orderFilter,
+        });
+        const response = await fetch(`/api/admin/orders?${params}`, { signal });
+        if (!response.ok) throw new Error('Could not load orders');
+        const result = (await response.json()) as {
+          orders: AdminOrder[];
+          total: number;
+          page: number;
+          pageCount: number;
+        };
+        setOrders(result.orders);
+        setOrderTotal(result.total);
+        setOrderPageCount(result.pageCount);
+        if (result.page !== orderPage) setOrderPage(result.page);
+      } catch (error) {
+        if ((error as Error).name !== 'AbortError') {
+          setNotice('Could not load orders. Please try again.');
+        }
+      } finally {
+        setOrdersLoading(false);
+      }
+    },
+    [orderFilter, orderPage, orderSearch],
+  );
+
   useEffect(() => {
-    setOrders(initialOrders);
-  }, [initialOrders]);
+    if (!productsInitialised.current) {
+      productsInitialised.current = true;
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      () => void loadProducts(controller.signal),
+      productSearch ? 300 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadProducts, productSearch]);
+
+  useEffect(() => {
+    if (!ordersInitialised.current) {
+      ordersInitialised.current = true;
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      () => void loadOrders(controller.signal),
+      orderSearch ? 300 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadOrders, orderSearch]);
+
   async function updateOrderStatus(order: AdminOrder, status: string) {
     setUpdatingOrder(order.id);
     try {
@@ -173,13 +329,40 @@ export function AdminDashboard({
       );
       setStatusOrder(null);
       setNotice(`Order ${order.id} marked as ${statusLabel(status)}`);
-      router.refresh();
+      void loadOrders();
+      startRefresh(() => router.refresh());
     } catch {
       setNotice('Could not update the order status. Please try again.');
     } finally {
       setUpdatingOrder(null);
     }
   }
+
+  async function deleteProduct(product: AdminProduct) {
+    if (
+      !window.confirm(`Delete ${product.name}? This cannot be undone.`)
+    ) {
+      return;
+    }
+    try {
+      const response = await fetch('/api/admin/products', {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: product.id }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        setNotice(result?.error || 'Could not delete product');
+        return;
+      }
+      setNotice('Product deleted');
+      await loadProducts();
+      startRefresh(() => router.refresh());
+    } catch {
+      setNotice('Could not delete product. Please try again.');
+    }
+  }
+
   async function downloadReport() {
     setReportPending(true);
     try {
@@ -205,42 +388,7 @@ export function AdminDashboard({
       setReportPending(false);
     }
   }
-  const maxRevenue = Math.max(...dailyRevenue, 1);
-  const chartValues = dailyRevenue.map((amount) =>
-    Math.round((amount / maxRevenue) * 100),
-  );
-  const visibleProducts = useMemo(
-    () =>
-      products.filter(
-        (product) =>
-          product.name.toLowerCase().includes(productSearch.toLowerCase()) &&
-          (category === 'All categories' || product.category === category),
-      ),
-    [category, productSearch, products],
-  );
-  const heading = activeNav === 'Overview' ? 'Good morning' : activeNav;
-  const revenue = `৳${grossRevenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const orderData =
-    orderFilter === 'All orders'
-      ? orders
-      : orders.filter((order) => order.status === orderFilter);
-  async function signOut() {
-    if (signingOut) return;
-    setSigningOut(true);
-    try {
-      const result = await authClient.signOut();
-      if (result?.error) {
-        setNotice('Could not sign out. Please try again.');
-        setSigningOut(false);
-        return;
-      }
-      router.replace('/admin/sign-in');
-      router.refresh();
-    } catch {
-      setNotice('Could not sign out. Please try again.');
-      setSigningOut(false);
-    }
-  }
+
   async function saveSettings() {
     const value = (id: string) =>
       (
@@ -271,6 +419,51 @@ export function AdminDashboard({
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }
+
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      const result = await authClient.signOut();
+      if (result?.error) {
+        setNotice('Could not sign out. Please try again.');
+        setSigningOut(false);
+        return;
+      }
+      router.replace('/admin/sign-in');
+      router.refresh();
+    } catch {
+      setNotice('Could not sign out. Please try again.');
+      setSigningOut(false);
+    }
+  }
+
+  const maxRevenue = Math.max(...dailyRevenue, 1);
+  const chartValues = dailyRevenue.map((amount) =>
+    Math.round((amount / maxRevenue) * 100),
+  );
+  const heading = activeNav === 'Overview' ? 'Good morning' : activeNav;
+  const revenue = `৳${grossRevenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const productCategories = Array.from(
+    new Set([
+      ...catalogCategories,
+      ...products.map((product) => product.category),
+      'Abayas',
+      'Hijabs',
+      'Layers',
+      'Sets',
+    ]),
+  );
+  const productCollections = Array.from(
+    new Set([
+      ...catalogCollections,
+      ...products.map((product) => product.collection),
+      'New arrivals',
+      'The Everyday Edit',
+      'Layering Pieces',
+    ]),
+  );
+
   return (
     <main className="admin-shell">
       <aside className={`admin-sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
@@ -342,6 +535,12 @@ export function AdminDashboard({
             <strong>{activeNav}</strong>
           </div>
           <div className="topbar-actions">
+            {isRefreshing && (
+              <span className="admin-sync-indicator" role="status">
+                <LoaderCircle className="spin-icon" aria-hidden="true" />
+                <span className="sr-only">Refreshing dashboard</span>
+              </span>
+            )}
             <a
               className="view-store-link"
               href="/"
@@ -350,15 +549,6 @@ export function AdminDashboard({
             >
               <Eye /> View storefront <ArrowUpRight />
             </a>
-            {/* <button
-              className="icon-button notification-button"
-              aria-label="Notifications"
-            >
-              <Bell />
-              <i />
-            </button> */}
-            {/* <span className="topbar-divider" />
-            <span className="profile-avatar top-profile">J</span> */}
           </div>
         </header>
         <div className="admin-content">
@@ -408,586 +598,93 @@ export function AdminDashboard({
             </div>
           )}
           {activeNav === 'Overview' || activeNav === 'Analytics' ? (
-            <>
-              <div className="analytics-toolbar">
-                <div className="live-status">
-                  <span /> All systems looking good
-                </div>
-                <div className="toolbar-right">
-                  <span className="updated-label">Updated just now</span>
-                  <div className="range-select">
-                    <button
-                      className="range-button"
-                      onClick={() => setRangeOpen(!rangeOpen)}
-                    >
-                      <CalendarDays />
-                      {period}
-                      <ChevronDown />
-                    </button>
-                    {rangeOpen && (
-                      <div className="range-menu">
-                        {periods.map((option) => (
-                          <button
-                            key={option}
-                            onClick={() => {
-                              setPeriod(option);
-                              setRangeOpen(false);
-                            }}
-                          >
-                            {option}
-                            {period === option && <Check />}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <section className="metrics-grid" aria-label="Store metrics">
-                <Metric
-                  label="Gross revenue"
-                  value={revenue}
-                  change="—"
-                  icon={TrendingUp}
-                  period={period}
-                />
-                <Metric
-                  label="Orders"
-                  value={String(orderCount)}
-                  change="—"
-                  icon={ShoppingBag}
-                  period={period}
-                />
-                <Metric
-                  label="Average order value"
-                  value={`৳${confirmedOrderCount ? (grossRevenue / confirmedOrderCount).toFixed(2) : '0.00'}`}
-                  change="—"
-                  icon={Activity}
-                  period={period}
-                />
-                <Metric
-                  label="Products in stock"
-                  value={String(
-                    products.reduce((sum, product) => sum + product.stock, 0),
-                  )}
-                  change={`${products.filter((product) => product.stock < 5).length} low`}
-                  icon={Boxes}
-                  period={period}
-                  stock
-                />
-              </section>
-              <section className="overview-grid">
-                <article className="dashboard-card revenue-card">
-                  <div className="card-heading">
-                    <div>
-                      <p className="card-kicker">REVENUE OVER TIME</p>
-                      <div className="chart-title">
-                        {revenue}
-                        <span className="chart-change">
-                          Based on your orders
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      className="quiet-action"
-                      aria-label="More chart options"
-                    >
-                      <MoreHorizontal />
-                    </button>
-                  </div>
-                  <div className="chart-wrap">
-                    <div className="chart-y-labels">
-                      <span>৳4,000</span>
-                      <span>৳3,000</span>
-                      <span>৳2,000</span>
-                      <span>৳1,000</span>
-                      <span>৳0</span>
-                    </div>
-                    <svg
-                      className="revenue-chart"
-                      viewBox="0 0 700 220"
-                      role="img"
-                      aria-label={`Revenue chart for the last ${period}`}
-                      preserveAspectRatio="none"
-                    >
-                      <defs>
-                        <linearGradient
-                          id="chart-fill"
-                          x1="0"
-                          x2="0"
-                          y1="0"
-                          y2="1"
-                        >
-                          <stop
-                            offset="0%"
-                            stopColor="#a95546"
-                            stopOpacity=".17"
-                          />
-                          <stop
-                            offset="100%"
-                            stopColor="#a95546"
-                            stopOpacity="0"
-                          />
-                        </linearGradient>
-                      </defs>
-                      {[20, 65, 110, 155, 200].map((y) => (
-                        <line
-                          key={y}
-                          x1="0"
-                          x2="700"
-                          y1={y}
-                          y2={y}
-                          stroke="#ece9e4"
-                          strokeDasharray="3 5"
-                        />
-                      ))}
-                      <path
-                        d={`M 0 ${196 - chartValues[0] * 1.6} ${chartValues.map((height, index) => `L ${index * 63.6} ${196 - height * 1.6}`).join(' ')} L 700 200 L 0 200 Z`}
-                        fill="url(#chart-fill)"
-                      />
-                      <path
-                        d={`M 0 ${196 - chartValues[0] * 1.6} ${chartValues.map((height, index) => `L ${index * 63.6} ${196 - height * 1.6}`).join(' ')}`}
-                        fill="none"
-                        stroke="#a95546"
-                        strokeWidth="2.5"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                      {chartValues.map((height, index) => (
-                        <circle
-                          key={index}
-                          cx={index * 63.6}
-                          cy={196 - height * 1.6}
-                          r="3"
-                          fill="#fff"
-                          stroke="#a95546"
-                          strokeWidth="2"
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      ))}
-                    </svg>
-                  </div>
-                  <div className="chart-x-labels">
-                    <span>Oct 1</span>
-                    <span>Oct 5</span>
-                    <span>Oct 10</span>
-                    <span>Oct 15</span>
-                    <span>Oct 20</span>
-                    <span>Oct 25</span>
-                    <span>Oct 30</span>
-                  </div>
-                </article>
-                <article className="dashboard-card source-card">
-                  <div className="card-heading">
-                    <div>
-                      <p className="card-kicker">YOUR CATALOGUE</p>
-                      <span className="subtle-card-text">
-                        Current inventory
-                      </span>
-                    </div>
-                    <button
-                      className="quiet-action"
-                      aria-label="More product options"
-                    >
-                      <MoreHorizontal />
-                    </button>
-                  </div>
-                  <div className="top-products">
-                    {products.slice(0, 4).map((product, index) => (
-                      <div className="top-product" key={product.sku}>
-                        <span className="rank">0{index + 1}</span>
-                        <span
-                          className="mini-product"
-                          style={{ backgroundImage: `url(${product.image})` }}
-                        />
-                        <div className="top-product-name">
-                          <strong>{product.name}</strong>
-                          <small>{product.sku}</small>
-                        </div>
-                        <span className="units-sold">
-                          {product.stock} in stock
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    className="inline-card-link"
-                    onClick={() => setActiveNav('Products')}
-                  >
-                    View products <ArrowRight />
-                  </button>
-                </article>
-              </section>
-              <section className="dashboard-card orders-card">
-                <div className="card-heading">
-                  <div>
-                    <p className="card-kicker">RECENT ORDERS</p>
-                    <span className="subtle-card-text">
-                      A little look at what&apos;s moving
-                    </span>
-                  </div>
-                  <button
-                    className="text-link admin-view-all"
-                    onClick={() => setActiveNav('Orders')}
-                  >
-                    View all orders <ArrowRight />
-                  </button>
-                </div>
-                <OrdersTable orders={orders.slice(0, 3)} />
-              </section>
-              <div className="admin-footer-note">
-                <ShieldCheck /> Your store data is securely stored and
-                protected.
-              </div>
-            </>
+            <OverviewPanel
+              products={initialProducts}
+              orders={initialOrders}
+              revenue={revenue}
+              grossRevenue={grossRevenue}
+              orderCount={orderCount}
+              confirmedOrderCount={confirmedOrderCount}
+              totalStock={productStock}
+              lowStockCount={lowStockCount}
+              chartValues={chartValues}
+              period={period}
+              periods={periods}
+              rangeOpen={rangeOpen}
+              onToggleRange={() => setRangeOpen(!rangeOpen)}
+              onSelectPeriod={(option) => {
+                setPeriod(option);
+                setRangeOpen(false);
+              }}
+              onNavigate={setActiveNav}
+            />
           ) : activeNav === 'Products' ? (
-            <section className="dashboard-card management-card">
-              <div className="management-tools">
-                <label className="table-search">
-                  <Search />
-                  <input
-                    key="products-search"
-                    placeholder="Search products..."
-                    value={productSearch}
-                    onChange={(event) => setProductSearch(event.target.value)}
-                  />
-                </label>
-                <label className="filter-select">
-                  <SlidersHorizontal />
-                  <select
-                    value={category}
-                    onChange={(event) => setCategory(event.target.value)}
-                  >
-                    <option>All categories</option>
-                    {Array.from(
-                      new Set(products.map((product) => product.category)),
-                    ).map((value) => (
-                      <option key={value}>{value}</option>
-                    ))}
-                  </select>
-                  <ChevronDown />
-                </label>
-                <button
-                  className="icon-button export-button"
-                  aria-label="Export products"
-                  onClick={() =>
-                    setNotice('Your product list is ready to export')
-                  }
-                >
-                  <Download />
-                </button>
-              </div>
-              <div className="table-scroll">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>PRODUCT</th>
-                      <th>SKU</th>
-                      <th>COLLECTION</th>
-                      <th>CATEGORY</th>
-                      <th>PRICE</th>
-                      <th>IN STOCK</th>
-                      <th>STATUS</th>
-                      <th>
-                        <span className="sr-only">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleProducts.map((product) => (
-                      <tr key={product.sku}>
-                        <td>
-                          <div className="product-cell">
-                            <span
-                              className="table-product-image"
-                              style={{
-                                backgroundImage: `url(${product.image})`,
-                              }}
-                            />
-                            <strong>{product.name}</strong>
-                          </div>
-                        </td>
-                        <td>{product.sku}</td>
-                        <td>{product.collection}</td>
-                        <td>{product.category}</td>
-                        <td>
-                          {product.salePrice !== null &&
-                          product.salePrice < product.price ? (
-                            <>
-                              <del>
-                                ৳
-                                {product.price.toLocaleString('en-BD', {
-                                  minimumFractionDigits: 2,
-                                })}
-                              </del>{' '}
-                              <strong>
-                                ৳
-                                {product.salePrice.toLocaleString('en-BD', {
-                                  minimumFractionDigits: 2,
-                                })}
-                              </strong>
-                            </>
-                          ) : (
-                            <>
-                              ৳
-                              {product.price.toLocaleString('en-BD', {
-                                minimumFractionDigits: 2,
-                              })}
-                            </>
-                          )}
-                        </td>
-                        <td>{product.stock} units</td>
-                        <td>
-                          <span
-                            className={`status-badge ${product.status === 'Low stock' ? 'status-low' : 'status-active'}`}
-                          >
-                            <i />
-                            {product.status}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="product-row-actions">
-                            <button
-                              className="table-action"
-                              aria-label={`Edit ${product.name}`}
-                              onClick={() => {
-                                setEditingProduct(product);
-                                setProductModal(true);
-                              }}
-                            >
-                              <MoreHorizontal />
-                            </button>
-                            <button
-                              className="table-action delete-product-action"
-                              aria-label={`Delete ${product.name}`}
-                              onClick={async () => {
-                                if (
-                                  !window.confirm(
-                                    `Delete ${product.name}? This cannot be undone.`,
-                                  )
-                                )
-                                  return;
-                                const response = await fetch(
-                                  '/api/admin/products',
-                                  {
-                                    method: 'DELETE',
-                                    headers: {
-                                      'content-type': 'application/json',
-                                    },
-                                    body: JSON.stringify({ id: product.id }),
-                                  },
-                                );
-                                const result = await response.json();
-                                if (!response.ok)
-                                  setNotice(
-                                    result.error || 'Could not delete product',
-                                  );
-                                else {
-                                  setProducts((current) =>
-                                    current.filter(
-                                      (item) => item.id !== product.id,
-                                    ),
-                                  );
-                                  setNotice('Product deleted');
-                                }
-                              }}
-                            >
-                              <Trash2 />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="table-footer">
-                <span>
-                  Showing {visibleProducts.length} of {products.length} products
-                </span>
-                <div>
-                  <button aria-label="Previous page" disabled>
-                    <ChevronLeft />
-                  </button>
-                  <span>1</span>
-                  <button aria-label="Next page" disabled>
-                    <ChevronRight />
-                  </button>
-                </div>
-              </div>
-            </section>
+            <ProductsPanel
+              products={products}
+              total={productTotal}
+              categories={productCategories}
+              search={productSearch}
+              category={category}
+              page={productPage}
+              pageCount={productPageCount}
+              loading={productsLoading}
+              onSearch={(value) => {
+                setProductSearch(value);
+                setProductPage(1);
+              }}
+              onCategory={(value) => {
+                setCategory(value);
+                setProductPage(1);
+              }}
+              onPageChange={setProductPage}
+              onEdit={(product) => {
+                setEditingProduct(product);
+                setProductModal(true);
+              }}
+              onDelete={(product) => void deleteProduct(product)}
+              onExport={() =>
+                setNotice('Your product list is ready to export')
+              }
+            />
           ) : activeNav === 'Orders' ? (
-            <section className="dashboard-card management-card">
-              <div className="management-tools">
-                <label className="table-search">
-                  <Search />
-                  <input
-                    key="orders-search"
-                    placeholder="Search orders or customers..."
-                  />
-                </label>
-                <label className="filter-select">
-                  <SlidersHorizontal />
-                  <select
-                    value={orderFilter}
-                    onChange={(event) => setOrderFilter(event.target.value)}
-                  >
-                    <option>All orders</option>
-                    <option>Processing</option>
-                    <option>Confirmed</option>
-                    <option>Shipped</option>
-                    <option>Delivered</option>
-                    <option>Cancelled</option>
-                  </select>
-                  <ChevronDown />
-                </label>
-              </div>
-              <div className="table-scroll">
-                <OrdersTable
-                  orders={orderData}
-                  detailed
-                  onOpenStatus={setStatusOrder}
-                />
-              </div>
-              <div className="table-footer">
-                <span>Showing {orderData.length} orders</span>
-                <div>
-                  <button aria-label="Previous page" disabled>
-                    <ChevronLeft />
-                  </button>
-                  <span>1</span>
-                  <button aria-label="Next page" disabled>
-                    <ChevronRight />
-                  </button>
-                </div>
-              </div>
-            </section>
+            <OrdersPanel
+              orders={orders}
+              total={orderTotal}
+              search={orderSearch}
+              filter={orderFilter}
+              page={orderPage}
+              pageCount={orderPageCount}
+              loading={ordersLoading}
+              onSearch={(value) => {
+                setOrderSearch(value);
+                setOrderPage(1);
+              }}
+              onFilter={(value) => {
+                setOrderFilter(value);
+                setOrderPage(1);
+              }}
+              onPageChange={setOrderPage}
+              onOpenStatus={setStatusOrder}
+              hasFilters={
+                Boolean(orderSearch.trim()) || orderFilter !== 'All orders'
+              }
+            />
           ) : activeNav === 'Collections' || activeNav === 'Categories' ? (
             <CatalogManager
               kind={activeNav === 'Collections' ? 'Collection' : 'Category'}
             />
           ) : activeNav === 'Marketing & SEO' ? (
-            <section className="seo-grid">
-              <div className="dashboard-card settings-card">
-                <div className="card-heading">
-                  <div>
-                    <p className="card-kicker">SEARCH ENGINE OPTIMIZATION</p>
-                    <span className="subtle-card-text">
-                      Help the right people find your store.
-                    </span>
-                  </div>
-                  <span className="settings-icon">
-                    <Search />
-                  </span>
-                </div>
-                <label className="admin-field">
-                  Homepage title
-                  <input
-                    id="seo-title"
-                    defaultValue={settings.seoTitle}
-                    maxLength={60}
-                  />
-                  <small>Keep it under 60 characters for search results.</small>
-                </label>
-                <label className="admin-field">
-                  Meta description
-                  <textarea
-                    id="seo-description"
-                    defaultValue={settings.seoDescription}
-                    maxLength={160}
-                  />
-                  <small>Shown below your page title in search results.</small>
-                </label>
-                <label className="admin-field">
-                  Social sharing image URL
-                  <input placeholder="https://yourstore.com/og-image.jpg" />
-                </label>
-                <label className="admin-field">
-                  Google Analytics measurement ID
-                  <input
-                    id="analytics-id"
-                    defaultValue={settings.analyticsId}
-                    placeholder="G-XXXXXXXXXX"
-                  />
-                </label>
-                <label className="admin-field">
-                  Google Search Console verification
-                  <input placeholder="Paste your verification token" />
-                </label>
-                <button
-                  className="button-dark save-settings"
-                  onClick={saveSettings}
-                >
-                  {saved ? <Check /> : <Check />}
-                  {saved ? 'Settings saved' : 'Save settings'}
-                </button>
-              </div>
-              {/* <div className="dashboard-card settings-card marketing-side">
-                <p className="card-kicker">SEARCH PREVIEW</p>
-                <div className="search-preview">
-                  <small>jenniferstudio.com</small>
-                  <a href="/">Jennifer Studio — Considered modestwear</a>
-                  <p>
-                    Thoughtful modest fashion for everyday living. Discover
-                    considered layers, natural textures, and modern silhouettes
-                    at Jennifer Studio.
-                  </p>
-                </div>
-                <div className="tracking-note">
-                  <Activity />
-                  <div>
-                    <strong>Analytics at a glance</strong>
-                    <p>
-                      Connect your Google Analytics ID to understand how
-                      visitors discover and move through your store.
-                    </p>
-                  </div>
-                </div>
-              </div> */}
-            </section>
+            <MarketingPanel
+              settings={settings}
+              saved={saved}
+              onSave={() => void saveSettings()}
+            />
           ) : (
-            <section className="dashboard-card settings-card general-settings">
-              <div className="card-heading">
-                <div>
-                  <p className="card-kicker">STORE PREFERENCES</p>
-                  <span className="subtle-card-text">
-                    Your storefront details and operations.
-                  </span>
-                </div>
-                <span className="settings-icon">
-                  <Settings />
-                </span>
-              </div>
-              <label className="admin-field">
-                Store name
-                <input id="store-name" defaultValue={settings.storeName} />
-              </label>
-              <label className="admin-field">
-                Store URL
-                <input id="store-url" defaultValue={settings.storeUrl} />
-              </label>
-              <label className="admin-field">
-                Contact email
-                <input
-                  id="store-email"
-                  type="email"
-                  defaultValue={settings.contactEmail}
-                />
-              </label>
-              <label className="admin-field">
-                Store currency
-                <select id="store-currency" value="BDT" disabled>
-                  <option value="BDT">BDT — Bangladeshi Taka (৳)</option>
-                </select>
-                <small>Prices are shown in Bangladeshi Taka.</small>
-              </label>
-              <button
-                className="button-dark save-settings"
-                onClick={saveSettings}
-              >
-                <Check />
-                {saved ? 'Settings saved' : 'Save preferences'}
-              </button>
-            </section>
+            <SettingsPanel
+              settings={settings}
+              saved={saved}
+              onSave={() => void saveSettings()}
+            />
           )}
         </div>
       </div>
@@ -1038,34 +735,17 @@ export function AdminDashboard({
       {productModal && (
         <ProductEditor
           product={editingProduct}
-          categories={Array.from(
-            new Set([
-              ...catalogCategories,
-              ...products.map((product) => product.category),
-              'Abayas',
-              'Hijabs',
-              'Layers',
-              'Sets',
-            ]),
-          )}
-          collections={Array.from(
-            new Set([
-              ...catalogCollections,
-              ...products.map((product) => product.collection),
-              'New arrivals',
-              'The Everyday Edit',
-              'Layering Pieces',
-            ]),
-          )}
+          categories={productCategories}
+          collections={productCollections}
           onClose={() => setProductModal(false)}
           onSaved={(savedProduct) => {
-            setProducts((current) =>
-              editingProduct
-                ? current.map((product) =>
-                    product.id === savedProduct.id ? savedProduct : product,
-                  )
-                : [savedProduct, ...current],
-            );
+            if (editingProduct) {
+              setProducts((current) =>
+                current.map((product) =>
+                  product.id === savedProduct.id ? savedProduct : product,
+                ),
+              );
+            }
             setProductModal(false);
             setEditingProduct(null);
             setNotice(
@@ -1073,133 +753,11 @@ export function AdminDashboard({
                 ? 'Product changes saved'
                 : 'Product saved to your catalogue',
             );
+            void loadProducts();
+            startRefresh(() => router.refresh());
           }}
         />
       )}
     </main>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  change,
-  icon: Icon,
-  period,
-  stock = false,
-}: {
-  label: string;
-  value: string;
-  change: string;
-  icon: React.ComponentType<{ className?: string }>;
-  period: string;
-  stock?: boolean;
-}) {
-  return (
-    <article className="dashboard-card metric-card">
-      <div className="metric-top">
-        <span>{label}</span>
-        <Icon />
-      </div>
-      <strong className="metric-value">{value}</strong>
-      <div className={`metric-delta ${stock ? 'stock-delta' : ''}`}>
-        {stock ? <ArrowDownRight /> : <ArrowUpRight />}
-        <span>{change}</span>
-        <small>{stock ? 'need attention' : `vs. previous ${period}`}</small>
-      </div>
-    </article>
-  );
-}
-
-function OrdersTable({
-  orders,
-  detailed = false,
-  onOpenStatus,
-}: {
-  orders: AdminOrder[];
-  detailed?: boolean;
-  onOpenStatus?: (order: AdminOrder) => void;
-}) {
-  const router = useRouter();
-  return (
-    <table className="admin-table">
-      <thead>
-        <tr>
-          <th>ORDER</th>
-          <th>CUSTOMER</th>
-          <th>DATE</th>
-          <th>TOTAL</th>
-          <th>STATUS</th>
-          {detailed && (
-            <th>
-              <span className="sr-only">Actions</span>
-            </th>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {orders.length ? (
-          orders.map((order) => (
-            <tr
-              key={order.id}
-              className={detailed ? 'order-row' : undefined}
-              onClick={
-                detailed
-                  ? () =>
-                      router.push(
-                        `/admin/orders/${encodeURIComponent(order.id)}`,
-                      )
-                  : undefined
-              }
-            >
-              <td className="order-id">
-                {detailed ? (
-                  <Link
-                    href={`/admin/orders/${encodeURIComponent(order.id)}`}
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {order.id}
-                  </Link>
-                ) : (
-                  order.id
-                )}
-              </td>
-              <td>{order.customer}</td>
-              <td>{order.date}</td>
-              <td className="order-total">{order.total}</td>
-              <td>
-                <span
-                  className={`status-badge ${statusBadgeClass(order.status)}`}
-                >
-                  <i />
-                  {order.status}
-                </span>
-              </td>
-              {detailed && (
-                <td>
-                  <button
-                    className="table-action"
-                    aria-label={`Update status for order ${order.id}`}
-                    aria-haspopup="dialog"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onOpenStatus?.(order);
-                    }}
-                  >
-                    <MoreHorizontal />
-                  </button>
-                </td>
-              )}
-            </tr>
-          ))
-        ) : (
-          <tr>
-            <td className="empty-table" colSpan={detailed ? 6 : 5}>
-              Orders will appear here once your store receives them.
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
   );
 }

@@ -4,9 +4,10 @@
 -- Apply with:
 --   psql "$DATABASE_URL" -f db/schema.sql
 --
--- Safe to re-run: every statement uses IF NOT EXISTS. The app itself also runs
--- a few ALTER TABLE ... ADD COLUMN IF NOT EXISTS statements at runtime, but the
--- tables below must exist up front.
+-- Safe to re-run: every statement uses IF NOT EXISTS. This file contains only
+-- schema changes (tables, columns, indexes) — it never inserts demo/seed data.
+-- Run it with:
+--   pnpm db:migrate
 -- ---------------------------------------------------------------------------
 
 -- Better Auth core tables -----------------------------------------------------
@@ -88,7 +89,8 @@ CREATE TABLE IF NOT EXISTS store_orders (
   customer_phone text,
   shipping_address text,
   items jsonb,
-  payment_method text NOT NULL DEFAULT 'Cash on delivery'
+  payment_method text NOT NULL DEFAULT 'Cash on delivery',
+  idempotency_key text
 );
 
 CREATE TABLE IF NOT EXISTS store_settings (
@@ -122,10 +124,17 @@ CREATE TABLE IF NOT EXISTS store_taxonomies (
 ALTER TABLE store_orders
 ADD COLUMN IF NOT EXISTS subtotal numeric(10, 2) NOT NULL DEFAULT 0,
 ADD COLUMN IF NOT EXISTS delivery_area text,
-ADD COLUMN IF NOT EXISTS delivery_charge numeric(10, 2) NOT NULL DEFAULT 0;
+ADD COLUMN IF NOT EXISTS delivery_charge numeric(10, 2) NOT NULL DEFAULT 0,
+ADD COLUMN IF NOT EXISTS idempotency_key text;
+
+ALTER TABLE store_orders ALTER COLUMN customer_email DROP NOT NULL;
 
 -- Lookup indexes --------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS store_products_user_status_idx ON store_products ("userId", status);
 CREATE INDEX IF NOT EXISTS store_products_sku_idx ON store_products (sku);
+CREATE INDEX IF NOT EXISTS store_products_user_status_created_idx ON store_products ("userId", status, created_at DESC);
 CREATE INDEX IF NOT EXISTS store_orders_user_idx ON store_orders ("userId");
 CREATE INDEX IF NOT EXISTS store_orders_number_idx ON store_orders (order_number);
+CREATE INDEX IF NOT EXISTS store_orders_user_created_idx ON store_orders ("userId", created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS store_orders_idempotency_idx ON store_orders ("userId", idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS store_taxonomies_user_kind_idx ON store_taxonomies (user_id, kind, name);

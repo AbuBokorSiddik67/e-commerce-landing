@@ -995,6 +995,17 @@ select:focus-visible {
   align-items: center;
   gap: 19px;
 }
+.admin-sync-indicator {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: #a95546;
+}
+.admin-sync-indicator svg {
+  width: 15px;
+  height: 15px;
+}
 .view-store-link {
   display: flex;
   align-items: center;
@@ -1548,6 +1559,11 @@ select:focus-visible {
 }
 .table-scroll {
   overflow-x: auto;
+  transition: opacity 0.15s ease;
+}
+.table-scroll.table-loading {
+  opacity: 0.55;
+  pointer-events: none;
 }
 .management-card .admin-table {
   min-width: 640px;
@@ -3185,7 +3201,7 @@ select:focus-visible {
   width: 100%;
   height: 100%;
   opacity: 1;
-  background-image: url('/images/international-holiday-banner.png');
+  background-image: url('/images/hero-desktop-1920.webp');
   background-position: center;
   background-size: auto 100%;
   background-repeat: no-repeat;
@@ -3430,7 +3446,7 @@ select:focus-visible {
     aspect-ratio: 1164/654;
   }
   .hero-image {
-    background-image: url('/images/international-holiday-mobile-banner.png');
+    background-image: url('/images/hero-mobile-1164.webp');
     background-position: center;
     background-size: cover;
   }
@@ -3449,6 +3465,7 @@ select:focus-visible {
     aspect-ratio: 1164/654;
   }
   .hero-image {
+    background-image: url('/images/hero-mobile-640.webp');
     background-position: center;
     background-size: cover;
   }
@@ -4200,7 +4217,7 @@ select:focus-visible {
   inset: 0;
   z-index: 0;
   background-color: #756f6e;
-  background-image: url('/images/international-holiday-banner.png');
+  background-image: url('/images/hero-desktop-1920.webp');
   background-position: center;
   background-size: cover;
 }

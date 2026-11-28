@@ -1,9 +1,21 @@
 import { NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
+import { isRateLimited, requestIp } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
 
 export async function GET(request: Request) {
+  try {
+    if (await isRateLimited('order-track', requestIp(request), 30, 600)) {
+      return NextResponse.json(
+        { error: 'Too many tracking attempts. Please wait a few minutes and try again.' },
+        { status: 429 },
+      )
+    }
+  } catch {
+    // Tracking should still work if the rate-limit store is unavailable.
+  }
+
   const params = new URL(request.url).searchParams
   const orderNumber = params.get('order')?.trim().slice(0, 40) || ''
   const phone = params.get('phone')?.trim().slice(0, 30) || ''

@@ -5,7 +5,12 @@ import { pgTable, text, timestamp, boolean, integer, numeric, jsonb } from 'driz
 
 const globalForDb = globalThis as typeof globalThis & { pgPool?: Pool }
 const isNewPool = !globalForDb.pgPool
-export const pool = globalForDb.pgPool ?? new Pool({ connectionString: process.env.DATABASE_URL, max: 5, ssl: { rejectUnauthorized: false } })
+const configuredPoolMax = Number(process.env.DATABASE_POOL_MAX)
+const poolMax =
+  Number.isInteger(configuredPoolMax) && configuredPoolMax > 0
+    ? configuredPoolMax
+    : 10
+export const pool = globalForDb.pgPool ?? new Pool({ connectionString: process.env.DATABASE_URL, max: poolMax, ssl: { rejectUnauthorized: false } })
 // An idle PostgreSQL client can emit an "error" event (for example when the
 // database restarts or drops the connection). Without a listener Node treats
 // that as an unhandled error and crashes the whole server, so log it instead

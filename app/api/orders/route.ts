@@ -1,11 +1,24 @@
 import { pool } from '@/lib/db';
 import type { ProductVariant } from '@/lib/product-types';
+import { isRateLimited, requestIp } from '@/lib/rate-limit';
+import { revalidateStorefront } from '@/lib/store-revalidate';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  try {
+    if (await isRateLimited('order', requestIp(request), 10, 600)) {
+      return NextResponse.json(
+        { error: 'Too many order attempts. Please wait a few minutes and try again.' },
+        { status: 429 },
+      );
+    }
+  } catch {
+    // Never block checkout because the rate-limit store is unavailable.
+  }
+
   let body: Record<string, unknown>;
   try {
     body = await request.json();
@@ -118,15 +131,6 @@ export async function POST(request: Request) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(
-      "ALTER TABLE store_orders ADD COLUMN IF NOT EXISTS customer_phone text, ADD COLUMN IF NOT EXISTS shipping_address text, ADD COLUMN IF NOT EXISTS items jsonb, ADD COLUMN IF NOT EXISTS payment_method text NOT NULL DEFAULT 'Cash on delivery', ADD COLUMN IF NOT EXISTS idempotency_key text",
-    );
-    await client.query(
-      'ALTER TABLE store_orders ALTER COLUMN customer_email DROP NOT NULL',
-    );
-    await client.query(
-      'ALTER TABLE store_products ADD COLUMN IF NOT EXISTS sale_price numeric(10, 2)',
-    );
     const userResult = await client.query(
       'SELECT id FROM "user" WHERE email = $1 AND role = $2 LIMIT 1',
       [owner, 'admin'],
@@ -267,6 +271,7 @@ export async function POST(request: Request) {
       ],
     );
     await client.query('COMMIT');
+    revalidateStorefront();
     return NextResponse.json(
       { orderNumber, total, currency: 'BDT' },
       { status: 201 },

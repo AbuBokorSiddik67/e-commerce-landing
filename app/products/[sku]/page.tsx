@@ -1,28 +1,51 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { and, eq } from 'drizzle-orm'
 import { StoreHeader } from '@/components/store-header'
 import { ProductExperience } from '@/components/product-experience'
+import { pool } from '@/lib/db'
 import { getStoreNavigation } from '@/lib/store-navigation'
-import { db, pool, storeProducts, user } from '@/lib/db'
+import { getActiveProductBySku } from '@/lib/store-products'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 60
+
+/**
+ * Pre-render the current catalogue so product pages are served from the ISR
+ * cache. New products are still rendered on demand and cached afterwards.
+ */
+export async function generateStaticParams() {
+  const owner = process.env.STORE_ADMIN_EMAIL?.trim().toLowerCase()
+  if (!owner) return []
+  try {
+    const result = await pool.query(
+      'SELECT p.sku FROM store_products p JOIN "user" u ON u.id = p."userId" WHERE u.email = $1 AND p.status = $2 LIMIT 500',
+      [owner, 'active'],
+    )
+    return result.rows.map((row: { sku: string }) => ({ sku: row.sku }))
+  } catch {
+    // A build without database access should still succeed; pages will be
+    // generated on demand instead.
+    return []
+  }
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }) {
   const { sku } = await params
-  const owner = process.env.STORE_ADMIN_EMAIL?.trim().toLowerCase()
-  const product = owner ? await db.select({ name: storeProducts.name, description: storeProducts.description }).from(storeProducts).innerJoin(user, eq(user.id, storeProducts.userId)).where(and(eq(storeProducts.sku, sku), eq(storeProducts.status, 'active'), eq(user.email, owner))).limit(1) : []
-  return { title: product[0] ? `${product[0].name} — RADO-FASHION` : 'Product — RADO-FASHION', description: product[0]?.description || 'Thoughtful modest fashion, made for everyday.' }
+  const product = await getActiveProductBySku(sku)
+  return {
+    title: product ? `${product.name} — RADO-FASHION` : 'Product — RADO-FASHION',
+    description:
+      product?.description || 'Thoughtful modest fashion, made for everyday.',
+  }
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ sku: string }> }) {
   const { sku } = await params
-  const owner = process.env.STORE_ADMIN_EMAIL?.trim().toLowerCase()
-  if (!owner) notFound()
-  await pool.query('ALTER TABLE store_products ADD COLUMN IF NOT EXISTS sale_price numeric(10, 2)')
-  const [product] = await db.select({ id: storeProducts.id, name: storeProducts.name, sku: storeProducts.sku, collection: storeProducts.collection, description: storeProducts.description, price: storeProducts.price, salePrice: storeProducts.salePrice, stock: storeProducts.stock, image: storeProducts.imageUrl, variants: storeProducts.variants }).from(storeProducts).innerJoin(user, eq(user.id, storeProducts.userId)).where(and(eq(storeProducts.sku, sku), eq(storeProducts.status, 'active'), eq(user.email, owner))).limit(1)
+  const [product, categories] = await Promise.all([
+    getActiveProductBySku(sku),
+    getStoreNavigation(),
+  ])
   if (!product) notFound()
-  const categories = await getStoreNavigation()
+
   return (
     <main className="product-detail-page">
       <StoreHeader categories={categories} />

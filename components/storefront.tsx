@@ -152,6 +152,7 @@ export function Storefront({
             }),
           );
           setCartOpen(true);
+          resetCheckoutKey();
         }
       }
     }
@@ -186,18 +187,43 @@ export function Storefront({
     drawerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [cartOpen, checkoutOpen, placedOrder]);
 
+  function resetCheckoutKey() {
+    checkoutKeyRef.current = '';
+    try {
+      window.sessionStorage.removeItem(CHECKOUT_KEY_STORAGE);
+    } catch {
+      // Ignore storage restrictions; the in-memory key is still cleared.
+    }
+  }
+
   function getCheckoutKey() {
+    if (!checkoutKeyRef.current) {
+      try {
+        checkoutKeyRef.current =
+          window.sessionStorage.getItem(CHECKOUT_KEY_STORAGE) || '';
+      } catch {
+        // Storage can be unavailable; fall back to an in-memory key.
+      }
+    }
     if (!checkoutKeyRef.current) {
       checkoutKeyRef.current =
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
           : `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      try {
+        window.sessionStorage.setItem(
+          CHECKOUT_KEY_STORAGE,
+          checkoutKeyRef.current,
+        );
+      } catch {
+        // Storage can be unavailable; the key still protects this page session.
+      }
     }
     return checkoutKeyRef.current;
   }
 
   function updateQuantity(key: string, nextQuantity: number) {
-    checkoutKeyRef.current = '';
+    resetCheckoutKey();
     setCartItems((items) =>
       items.map((item) => {
         if (cartItemKey(item) !== key) return item;
@@ -214,7 +240,7 @@ export function Storefront({
   }
 
   function removeLine(key: string) {
-    checkoutKeyRef.current = '';
+    resetCheckoutKey();
     setCartItems((items) =>
       items.filter((item) => cartItemKey(item) !== key),
     );
@@ -258,7 +284,7 @@ export function Storefront({
       setCheckoutOpen(false);
       setCheckoutDraft({ name: '', email: '', phone: '', address: '' });
       setDeliveryArea('');
-      checkoutKeyRef.current = '';
+      resetCheckoutKey();
     } catch {
       setCheckoutMessage('Could not place your order. Please try again.');
     } finally {
@@ -293,17 +319,6 @@ export function Storefront({
         aria-label="Rado Fashion collection featuring a male model in a stylish ivory shirt"
       >
         <div className="hero-image" aria-hidden="true" />
-        {/* <span className="hero-wordmark" aria-hidden="true">
-          R A--D O
-        </span> */}
-        {/* <Image
-          className="hero-model"
-          src="/images/rado-hero-model-cutout.png"
-          alt="A fit male model wearing a stylish ivory shirt"
-          fill
-          priority
-          sizes="(max-width: 700px) 75vw, 40vw"
-        /> */}
         <div className="hero-content">
           <a className="button-dark" href="#new-arrivals">
             Shop Now <ArrowRight aria-hidden="true" />

@@ -47,9 +47,6 @@ export default async function AdminOrderDetailPage({
   }
   if (session.user.role !== 'admin') redirect('/');
 
-  await pool.query(
-    "ALTER TABLE store_orders ADD COLUMN IF NOT EXISTS customer_phone text, ADD COLUMN IF NOT EXISTS shipping_address text, ADD COLUMN IF NOT EXISTS items jsonb, ADD COLUMN IF NOT EXISTS payment_method text NOT NULL DEFAULT 'Cash on delivery'",
-  );
   const result = await pool.query(
     'SELECT order_number, customer_name, customer_email, customer_phone, shipping_address, subtotal, total, status, delivery_charge, created_at, items, payment_method FROM store_orders WHERE "userId" = $1 AND upper(order_number) = upper($2) LIMIT 1',
     [session.user.id, orderNumber],
