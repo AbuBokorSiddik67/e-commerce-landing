@@ -5,9 +5,10 @@
   "packageManager": "pnpm@12.3.4",
   "scripts": {
     "dev": "next dev --webpack",
-    "build": "next build",
+    "build": "node scripts/db-migrate.mjs && next build",
+    "vercel-build": "node scripts/db-migrate.mjs && next build",
     "start": "next start",
-    "db:migrate": "node --env-file=.env scripts/db-migrate.mjs"
+    "db:migrate": "node scripts/db-migrate.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

@@ -164,9 +164,9 @@ cd /home/sigma/Desktop/project
 
 pnpm install                       # ডিপেন্ডেন্সি ইনস্টল
 pnpm dev                           # ডেভ সার্ভার (localhost:3000)
-pnpm build                         # প্রোডাকশন বিল্ড
+pnpm build                         # ডাটাবেস মাইগ্রেশন + প্রোডাকশন বিল্ড
 pnpm start                         # বিল্ড করা অ্যাপ চালাও
-pnpm db:migrate                    # ডাটাবেস স্কিমা অ্যাপ্লাই / আপডেট
+pnpm db:migrate                    # শুধু ডাটাবেস স্কিমা অ্যাপ্লাই / আপডেট
 
 PGPASSWORD=postgres psql -h localhost -U postgres -d lndp -f db/schema.sql
 PGPASSWORD=postgres psql -h localhost -U postgres -d lndp   # DB শেল
@@ -180,6 +180,22 @@ PGPASSWORD=postgres psql -h localhost -U postgres -d lndp   # DB শেল
 - [ ] `STORE_ADMIN_SETUP_TOKEN` নতুন করো: `openssl rand -hex 32`
 - [ ] অ্যাডমিন পাসওয়ার্ড বদলাও
 - [ ] `DATABASE_URL` প্রোডাকশন ডাটাবেসের ঠিকানায় বদলাও
+- [ ] Vercel Project Settings → Environment Variables-এ `DATABASE_URL` সেট করো (Production এবং Preview দুটোর জন্যই)
 - [ ] `BETTER_AUTH_URL` প্রোডাকশন ডোমেইনে বদলাও
 - [ ] ইমেজ আপলোড দরকার হলে `BLOB_READ_WRITE_TOKEN` সেট করো
 - [ ] `.env` ফাইল কোথাও পাবলিকলি শেয়ার বা কমিট করো না
+
+### Vercel-এ অটোমেটিক মাইগ্রেশন
+
+`vercel-build` স্ক্রিপ্টের কারণে প্রতিটা deploy-এ আগে `db/schema.sql` অ্যাপ্লাই হয়, তারপর `next build` চলে। GitHub-এ push করলেই টেবিল/কলাম/ইনডেক্স তৈরি বা আপডেট হয়ে যাবে।
+
+- মাইগ্রেশন শুধু স্কিমা বদলায় — কোনো demo/seed data insert করে না।
+- কোনো production data delete করে না। স্ক্রিপ্টে `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `DROP TABLE`, `DROP COLUMN` থাকলে মাইগ্রেশন নিজেই বন্ধ হয়ে যায়।
+- পুরো মাইগ্রেশন এক ট্রানজেকশনে চলে; কোনো স্টেটমেন্ট ফেল করলে কিছুই আধা-আপডেট হয় না।
+- deploy-এর build log-এ `✓ Database schema is up to date` দেখলে বুঝবে মাইগ্রেশন সফল হয়েছে।
+- `DATABASE_URL` সেট না থাকলে মাইগ্রেশন বাদ পড়ে শুধু warning দেয়, build ভাঙে না — তাই Vercel-এ env ভেরিয়েবল সেট করা জরুরি।
+
+### Homepage collection sections
+
+- Admin → Collections-এ প্রতিটা collection-এর পাশে চোখের (Eye) বাটন আছে। চোখ বন্ধ করলে ওই collection-এর section homepage থেকে সরে যায়, আবার চালু করলে ফিরে আসে।
+- Homepage-এ প্রতিটা visible collection আলাদা section হিসেবে দেখায় (New Arrivals আগে, তারপর বাকিগুলো)।

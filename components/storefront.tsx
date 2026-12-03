@@ -45,12 +45,146 @@ type StoreProduct = {
 };
 const CHECKOUT_KEY_STORAGE = 'rado-fashion-checkout-key';
 
+function sameName(a: string, b: string) {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function isNewArrivals(name: string) {
+  return sameName(name, 'New Arrivals');
+}
+
+function collectionSlug(name: string) {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'collection'
+  );
+}
+
+function collectionSectionId(name: string) {
+  return isNewArrivals(name) ? 'new-arrivals' : `collection-${collectionSlug(name)}`;
+}
+
+function ProductGrid({
+  items,
+  id,
+  priorityFirst = false,
+}: {
+  items: StoreProduct[];
+  id: string;
+  priorityFirst?: boolean;
+}) {
+  return (
+    <div className="product-grid" id={id}>
+      {items.map((product, index) => (
+        <article className="product-card group" key={product.sku}>
+          <Link
+            className="product-card-link"
+            href={`/products/${encodeURIComponent(product.sku)}`}
+            aria-label={`View ${product.name} details`}
+          >
+            <div className="product-image-link">
+              <Image
+                src={
+                  product.variants[0]?.images[0] ||
+                  product.image ||
+                  'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/p2-bKXe7GzbqSg8pBeu9njoqWY6gogYTE.jpeg'
+                }
+                alt={product.name}
+                fill
+                sizes="(max-width: 640px) 48vw, (max-width: 1024px) 31vw, 22vw"
+                className="product-image"
+                priority={priorityFirst && index < 2}
+              />
+              {product.tag && <span className="product-tag">{product.tag}</span>}
+            </div>
+            <div className="product-details">
+              <div>
+                <span className="product-name">{product.name}</span>
+                <span className="product-price-row">
+                  {product.salePrice !== null &&
+                    product.salePrice < product.price && (
+                      <>
+                        <span className="product-price product-price-original">
+                          ৳
+                          {product.price.toLocaleString('en-BD', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </span>
+                        <span className="product-price product-price-sale">
+                          ৳
+                          {product.salePrice.toLocaleString('en-BD', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </span>
+                      </>
+                    )}
+                  {(product.salePrice === null ||
+                    product.salePrice >= product.price) && (
+                    <span className="product-price">
+                      ৳
+                      {product.price.toLocaleString('en-BD', {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  )}
+                </span>
+              </div>
+            </div>
+          </Link>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function CollectionSection({
+  name,
+  eyebrow,
+  intro,
+  items,
+  id,
+  productsId,
+  priorityFirst = false,
+  emptyMessage = 'Our next considered pieces are on their way.',
+}: {
+  name: string;
+  eyebrow: string;
+  intro: string;
+  items: StoreProduct[];
+  id: string;
+  productsId: string;
+  priorityFirst?: boolean;
+  emptyMessage?: string;
+}) {
+  return (
+    <section className="collection-section" id={id}>
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">{eyebrow}</p>
+          <h2>{name}</h2>
+        </div>
+        <a className="text-link" href={`#${productsId}`}>
+          View the collection <ArrowUpRight />
+        </a>
+      </div>
+      <p className="section-intro">{intro}</p>
+      <ProductGrid items={items} id={productsId} priorityFirst={priorityFirst} />
+      {items.length === 0 && <p className="empty-search">{emptyMessage}</p>}
+    </section>
+  );
+}
+
+
 export function Storefront({
   products,
   categories,
+  collections,
 }: {
   products: StoreProduct[];
   categories: NavigationCategory[];
+  collections: string[] | null;
 }) {
   const [cartItems, setCartItems] = useState<CartLine[]>([]);
   const [cartLoaded, setCartLoaded] = useState(false);
@@ -100,6 +234,46 @@ export function Storefront({
       ),
     [query, selectedCategory, selectedCollection, products],
   );
+  const filtersActive = Boolean(
+    query.trim() || selectedCategory || selectedCollection,
+  );
+  const collectionNames = useMemo(() => {
+    if (collections !== null) return collections;
+    const names: string[] = [];
+    for (const product of products) {
+      if (
+        product.collection &&
+        !names.some((name) => sameName(name, product.collection))
+      ) {
+        names.push(product.collection);
+      }
+    }
+    return names.sort((a, b) => {
+      if (isNewArrivals(a) !== isNewArrivals(b)) {
+        return isNewArrivals(a) ? -1 : 1;
+      }
+      return a.localeCompare(b);
+    });
+  }, [collections, products]);
+  const collectionSections = useMemo(() => {
+    if (filtersActive) return [];
+    return collectionNames
+      .map((name) => ({
+        name,
+        items: products.filter((product) => sameName(product.collection, name)),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [collectionNames, filtersActive, products]);
+  const activeSectionName =
+    selectedCollection || selectedCategory || 'Search results';
+  const activeSectionId = selectedCollection
+    ? collectionSectionId(selectedCollection)
+    : 'new-arrivals';
+  const firstSectionId = filtersActive
+    ? activeSectionId
+    : collectionSections.length
+      ? collectionSectionId(collectionSections[0].name)
+      : 'new-arrivals';
   useEffect(() => {
     setCartItems(readCart());
     setCartLoaded(true);
@@ -320,7 +494,7 @@ export function Storefront({
       >
         <div className="hero-image" aria-hidden="true" />
         <div className="hero-content">
-          <a className="button-dark" href="#new-arrivals">
+          <a className="button-dark" href={`#${firstSectionId}`}>
             Shop Now <ArrowRight aria-hidden="true" />
           </a>
         </div>
@@ -332,90 +506,76 @@ export function Storefront({
         <span className="strip-rule" />
         <span>THOUGHTFULLY MADE, ALWAYS.</span>
       </section>
-      <section className="collection-section" id="new-arrivals">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">THE LATEST EDIT</p>
-            <h2>{selectedCollection || selectedCategory || 'New Arrivals'}</h2>
-          </div>
-          <a className="text-link" href="#all-products">
-            View the collection <ArrowUpRight />
-          </a>
-        </div>
-        <p className="section-intro">
-          Our new arrivals are designed for the way you live, with comfort and
-          confidence in every piece.
-        </p>
-        <div className="product-grid" id="all-products">
-          {filteredProducts.map((product, index) => (
-            <article className="product-card group" key={product.sku}>
-              <Link
-                className="product-card-link"
-                href={`/products/${encodeURIComponent(product.sku)}`}
-                aria-label={`View ${product.name} details`}
-              >
-                <div className="product-image-link">
-                  <Image
-                    src={
-                      product.variants[0]?.images[0] ||
-                      product.image ||
-                      'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/p2-bKXe7GzbqSg8pBeu9njoqWY6gogYTE.jpeg'
-                    }
-                    alt={product.name}
-                    fill
-                    sizes="(max-width: 640px) 48vw, (max-width: 1024px) 31vw, 22vw"
-                    className="product-image"
-                    priority={index < 2}
-                  />
-                  {product.tag && (
-                    <span className="product-tag">{product.tag}</span>
-                  )}
-                </div>
-                <div className="product-details">
-                  <div>
-                    <span className="product-name">{product.name}</span>
-                    <span className="product-price-row">
-                      {product.salePrice !== null &&
-                        product.salePrice < product.price && (
-                          <>
-                            <span className="product-price product-price-original">
-                              ৳
-                              {product.price.toLocaleString('en-BD', {
-                                minimumFractionDigits: 2,
-                              })}
-                            </span>
-                            <span className="product-price product-price-sale">
-                              ৳
-                              {product.salePrice.toLocaleString('en-BD', {
-                                minimumFractionDigits: 2,
-                              })}
-                            </span>
-                          </>
-                        )}
-                      {(product.salePrice === null ||
-                        product.salePrice >= product.price) && (
-                        <span className="product-price">
-                          ৳
-                          {product.price.toLocaleString('en-BD', {
-                            minimumFractionDigits: 2,
-                          })}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            </article>
-          ))}
-        </div>
-        {filteredProducts.length === 0 && (
-          <p className="empty-search">
-            {query
+      {filtersActive ? (
+        <CollectionSection
+          name={activeSectionName}
+          eyebrow={
+            selectedCollection
+              ? 'THE COLLECTION'
+              : selectedCategory
+                ? 'SHOP BY CATEGORY'
+                : 'SEARCH RESULTS'
+          }
+          intro={
+            selectedCollection
+              ? `Explore every piece in our ${selectedCollection} collection.`
+              : selectedCategory
+                ? `Browse our ${selectedCategory} pieces.`
+                : `Showing results for “${query.trim()}”.`
+          }
+          items={filteredProducts}
+          id={activeSectionId}
+          productsId="all-products"
+          priorityFirst
+          emptyMessage={
+            query
               ? `No pieces found for “${query}”. Try another search.`
-              : 'Our next considered pieces are on their way.'}
-          </p>
-        )}
-      </section>
+              : 'No pieces found in this edit yet.'
+          }
+        />
+      ) : collectionSections.length ? (
+        collectionSections.map((section, index) => (
+          <CollectionSection
+            key={section.name}
+            name={section.name}
+            eyebrow={isNewArrivals(section.name) ? 'THE LATEST EDIT' : 'THE COLLECTION'}
+            intro={
+              isNewArrivals(section.name)
+                ? 'Our new arrivals are designed for the way you live, with comfort and confidence in every piece.'
+                : `Considered pieces from our ${section.name} collection, made for everyday living.`
+            }
+            items={section.items}
+            id={collectionSectionId(section.name)}
+            productsId={
+              index === 0
+                ? 'all-products'
+                : `${collectionSectionId(section.name)}-products`
+            }
+            priorityFirst={index === 0}
+          />
+        ))
+      ) : collections === null ? (
+        <CollectionSection
+          name="New Arrivals"
+          eyebrow="THE LATEST EDIT"
+          intro="New pieces are on their way."
+          items={products}
+          id="new-arrivals"
+          productsId="all-products"
+          priorityFirst
+          emptyMessage="Our next considered pieces are on their way."
+        />
+      ) : (
+        <CollectionSection
+          name="New Arrivals"
+          eyebrow="THE LATEST EDIT"
+          intro="Our collections are being updated."
+          items={[]}
+          id="new-arrivals"
+          productsId="all-products"
+          emptyMessage="No collections are visible right now. Please check back soon."
+        />
+      )}
       {cartOpen && (
         <div
           className="bag-backdrop"
@@ -815,7 +975,7 @@ export function Storefront({
                   onClick={() => {
                     setCartOpen(false);
                     document
-                      .querySelector('#new-arrivals')
+                      .querySelector(`#${firstSectionId}`)
                       ?.scrollIntoView({ behavior: 'smooth' });
                   }}
                 >

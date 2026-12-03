@@ -25,16 +25,29 @@ export default async function HomePage() {
   const owner = process.env.STORE_ADMIN_EMAIL?.trim().toLowerCase();
   let products: StorefrontProduct[] = [];
   let categories: Awaited<ReturnType<typeof getStoreNavigation>> = [];
+  // `null` means the store has no collection configuration yet, so the
+  // storefront falls back to the collections found on the products.
+  let collections: string[] | null = null;
 
   try {
-    const [result, navigation] = await Promise.all([
+    const [result, navigation, collectionRows] = await Promise.all([
       owner
         ? pool.query(
-            'SELECT p.name, p.sku, p.price, p.sale_price, p.image_url, p.stock, p.category, p.collection, p.variants FROM store_products p JOIN "user" u ON u.id = p."userId" WHERE u.email = $1 AND p.status = $2 ORDER BY p.created_at DESC LIMIT 24',
+            'SELECT p.name, p.sku, p.price, p.sale_price, p.image_url, p.stock, p.category, p.collection, p.variants FROM store_products p JOIN "user" u ON u.id = p."userId" WHERE u.email = $1 AND p.status = $2 ORDER BY p.created_at DESC LIMIT 200',
             [owner, 'active'],
           )
         : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
       getStoreNavigation(),
+      owner
+        ? pool.query(
+            `SELECT t.name, t.is_visible
+             FROM store_taxonomies t
+             JOIN "user" u ON u.id = t.user_id
+             WHERE u.email = $1 AND t.kind = 'Collection'
+             ORDER BY (lower(t.name) = 'new arrivals') DESC, t.name`,
+            [owner],
+          )
+        : Promise.resolve({ rows: [] as { name: string; is_visible: boolean }[] }),
     ]);
 
     categories = navigation;
@@ -53,10 +66,21 @@ export default async function HomePage() {
       stock: Number(row.stock),
       variants: Array.isArray(row.variants) ? row.variants : [],
     }));
+    if (collectionRows.rows.length) {
+      collections = collectionRows.rows
+        .filter((row) => row.is_visible)
+        .map((row) => row.name);
+    }
   } catch (error) {
     // A database hiccup should not make the whole storefront fail to render.
     console.error('[home] Could not load storefront data:', error);
   }
 
-  return <Storefront products={products} categories={categories} />;
+  return (
+    <Storefront
+      products={products}
+      categories={categories}
+      collections={collections}
+    />
+  );
 }

@@ -329,7 +329,13 @@ All items below are implemented and verified in the working tree.
   - `app/page.tsx`, `app/products/[sku]/page.tsx`, `app/admin/page.tsx`, `app/admin/orders/[orderNumber]/page.tsx`.
   - `app/api/orders/route.ts`, `app/api/admin/products/route.ts`.
   - `app/api/admin/taxonomies/route.ts` no longer runs `CREATE TABLE` or seed `INSERT`s on every request.
-- **Schema updated and applied:** `db/schema.sql` now owns all columns, indexes, and taxonomy seeding. `pnpm db:migrate` was run successfully.
+- **Schema updated and applied:** `db/schema.sql` now owns all tables, columns and indexes. The taxonomy seed `INSERT`s were removed from it, so running a migration only updates the schema and never writes demo/seed data.
+- **Safe, automatic migrations:**
+  - `scripts/db-migrate.mjs` is schema-only and idempotent. It refuses to run if the SQL contains `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `DROP TABLE`, `DROP COLUMN`, `DROP SCHEMA` or `DROP DATABASE`, so production rows can never be deleted by a migration.
+  - The whole file runs in one transaction behind `pg_advisory_xact_lock`, so concurrent deploys cannot collide and a failure rolls everything back.
+  - `pnpm build` and the `vercel-build` script both run the migration, so a GitHub push deploys and updates tables automatically. If `DATABASE_URL` is missing the step is skipped with a warning instead of breaking the build.
+- **Collection sections on the homepage:** every visible collection now renders its own product section (New Arrivals first). Collections can be hidden/shown from Admin → Collections with an eye toggle, which is stored in `store_taxonomies.is_visible` and revalidates the storefront. Hidden collections also drop out of the navigation dropdowns.
+- **Product editor uses real collections:** the hard-coded "The Everyday Edit" / "Layering Pieces" options were removed; the dropdown is built from the store's collection taxonomies only.
 
 ### Phase 2 — Caching and queries
 

@@ -129,6 +129,9 @@ ADD COLUMN IF NOT EXISTS idempotency_key text;
 
 ALTER TABLE store_orders ALTER COLUMN customer_email DROP NOT NULL;
 
+ALTER TABLE store_taxonomies
+ADD COLUMN IF NOT EXISTS is_visible boolean NOT NULL DEFAULT true;
+
 -- Lookup indexes --------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS store_products_user_status_idx ON store_products ("userId", status);
 CREATE INDEX IF NOT EXISTS store_products_sku_idx ON store_products (sku);

@@ -445,24 +445,22 @@ export function AdminDashboard({
   const heading = activeNav === 'Overview' ? 'Good morning' : activeNav;
   const revenue = `৳${grossRevenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const productCategories = Array.from(
-    new Set([
-      ...catalogCategories,
-      ...products.map((product) => product.category),
-      'Abayas',
-      'Hijabs',
-      'Layers',
-      'Sets',
-    ]),
+    new Set(
+      [
+        ...catalogCategories,
+        ...products.map((product) => product.category),
+      ].filter(Boolean),
+    ),
   );
   const productCollections = Array.from(
-    new Set([
-      ...catalogCollections,
-      ...products.map((product) => product.collection),
-      'New arrivals',
-      'The Everyday Edit',
-      'Layering Pieces',
-    ]),
+    new Set(
+      [
+        ...catalogCollections,
+        ...products.map((product) => product.collection),
+      ].filter(Boolean),
+    ),
   );
+  if (!productCollections.length) productCollections.push('New Arrivals');
 
   return (
     <main className="admin-shell">
