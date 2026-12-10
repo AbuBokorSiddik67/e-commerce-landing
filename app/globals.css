@@ -6610,3 +6610,108 @@ select:focus-visible {
   opacity: 0.5;
   cursor: default;
 }
+
+/* Piece count and combo-pack pricing */
+.detail-piece-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  color: #69655f;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.detail-piece-info > span:first-child {
+  padding: 4px 8px;
+  border: 1px solid #e3dfd9;
+  background: #faf9f7;
+  color: #55514c;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.detail-combo-offer {
+  color: #a95546;
+  font-weight: 600;
+}
+.detail-buy-button {
+  min-height: 46px;
+  padding: 0 18px;
+  border: 1px solid #171614;
+  background: transparent;
+  color: #171614;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 10px;
+  letter-spacing: 0.035em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.detail-buy-button:hover {
+  background: #171614;
+  color: #fff;
+}
+.detail-buy-button svg {
+  width: 14px;
+  height: 14px;
+}
+.product-detail-copy .detail-buy-button {
+  flex: none;
+}
+.bag-list li > div .bag-piece-count {
+  color: #96918b;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+.bag-list li > div .bag-combo-saved {
+  color: #54765b;
+  font-size: 9px;
+  font-weight: 600;
+}
+.bag-list li > div .bag-combo-hint {
+  color: #a95546;
+  font-size: 9px;
+}
+.bag-combo-total strong,
+.checkout-combo-row strong {
+  color: #54765b;
+}
+.confirmation-customer-note {
+  width: 100%;
+  max-width: 320px;
+  padding: 10px 12px;
+  border: 1px solid #e8e5e0;
+  background: #faf8f5;
+  text-align: left;
+  line-height: 1.6;
+}
+.confirmation-customer-note span {
+  display: block;
+  margin-bottom: 4px;
+  color: #8a867f;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+.table-combo-note,
+.order-piece-note {
+  display: block;
+  margin-top: 3px;
+  color: #8a867f;
+  font-size: 8px;
+  line-height: 1.4;
+}
+.bag-bundle-hint {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border: 1px solid #eadfda;
+  background: #fbf6f3;
+  color: #a95546;
+  font-size: 9px;
+  line-height: 1.5;
+}

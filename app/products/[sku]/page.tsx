@@ -50,7 +50,7 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
     <main className="product-detail-page">
       <StoreHeader categories={categories} />
       <nav className="product-breadcrumb" aria-label="Breadcrumb"><Link href="/">Home</Link><span>/</span><Link href="/#new-arrivals">{product.collection}</Link><span>/</span><span aria-current="page">{product.name}</span></nav>
-      <ProductExperience product={{ name: product.name, sku: product.sku, collection: product.collection, description: product.description, price: Number(product.price), salePrice: product.salePrice === null ? null : Number(product.salePrice), stock: product.stock, image: product.image ?? '', variants: product.variants ?? [] }} />
+      <ProductExperience product={{ name: product.name, sku: product.sku, category: product.category, collection: product.collection, description: product.description, price: Number(product.price), salePrice: product.salePrice === null ? null : Number(product.salePrice), stock: product.stock, piece: product.piece, comboPieces: product.comboPieces, comboDiscount: product.comboDiscount === null ? null : Number(product.comboDiscount), image: product.image ?? '', variants: product.variants ?? [] }} />
       <section className="product-detail-note"><p className="eyebrow">THE RADO-FASHION APPROACH</p><h2>Made to feel like you.</h2><p>Natural textures, thoughtful details, and ease in every silhouette. Pieces made to be worn, loved, and lived in.</p></section>
     </main>
   )

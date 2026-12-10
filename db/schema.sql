@@ -125,7 +125,16 @@ ALTER TABLE store_orders
 ADD COLUMN IF NOT EXISTS subtotal numeric(10, 2) NOT NULL DEFAULT 0,
 ADD COLUMN IF NOT EXISTS delivery_area text,
 ADD COLUMN IF NOT EXISTS delivery_charge numeric(10, 2) NOT NULL DEFAULT 0,
-ADD COLUMN IF NOT EXISTS idempotency_key text;
+ADD COLUMN IF NOT EXISTS idempotency_key text,
+ADD COLUMN IF NOT EXISTS note text,
+ADD COLUMN IF NOT EXISTS discount_total numeric(10, 2) NOT NULL DEFAULT 0;
+
+-- Product packs and combo offers. `piece` is how many pieces one pack holds;
+-- `combo_pieces`/`combo_discount` describe the optional piece-based discount.
+ALTER TABLE store_products
+ADD COLUMN IF NOT EXISTS piece integer NOT NULL DEFAULT 1,
+ADD COLUMN IF NOT EXISTS combo_pieces integer,
+ADD COLUMN IF NOT EXISTS combo_discount numeric(5, 2);
 
 ALTER TABLE store_orders ALTER COLUMN customer_email DROP NOT NULL;
 

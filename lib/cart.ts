@@ -1,10 +1,20 @@
+import {
+  normalizeComboDiscount,
+  normalizeComboPieces,
+  normalizePiece,
+} from '@/lib/combo';
+
 export type CartProduct = {
   name: string;
   sku: string;
+  category: string;
   price: number;
   salePrice: number | null;
   image: string;
   stock: number;
+  piece: number;
+  comboPieces: number | null;
+  comboDiscount: number | null;
   variants: { color: string; images: string[]; sizes: string[] }[];
 };
 
@@ -66,6 +76,8 @@ function sanitizeLine(value: unknown): CartLine | null {
     product: {
       name: product.name,
       sku: product.sku,
+      category:
+        typeof product.category === 'string' ? product.category.trim() : '',
       price: product.price,
       salePrice:
         typeof product.salePrice === 'number' &&
@@ -77,6 +89,9 @@ function sanitizeLine(value: unknown): CartLine | null {
         typeof product.stock === 'number' && Number.isFinite(product.stock)
           ? product.stock
           : 1,
+      piece: normalizePiece(product.piece),
+      comboPieces: normalizeComboPieces(product.comboPieces),
+      comboDiscount: normalizeComboDiscount(product.comboDiscount),
       variants,
     },
     quantity: Math.max(1, Math.floor(quantity)),

@@ -10,6 +10,7 @@ import {
   Eye,
   Mail,
   MapPin,
+  MessageSquare,
   Package,
   Phone,
   ReceiptText,
@@ -28,6 +29,10 @@ type OrderItem = {
   size?: string;
   quantity?: number;
   price?: number;
+  piece?: number;
+  discount?: number;
+  bundleDiscount?: number;
+  total?: number;
   image?: string;
 };
 
@@ -48,7 +53,7 @@ export default async function AdminOrderDetailPage({
   if (session.user.role !== 'admin') redirect('/');
 
   const result = await pool.query(
-    'SELECT order_number, customer_name, customer_email, customer_phone, shipping_address, subtotal, total, status, delivery_charge, created_at, items, payment_method FROM store_orders WHERE "userId" = $1 AND upper(order_number) = upper($2) LIMIT 1',
+    'SELECT order_number, customer_name, customer_email, customer_phone, shipping_address, subtotal, total, status, delivery_charge, discount_total, note, created_at, items, payment_method FROM store_orders WHERE "userId" = $1 AND upper(order_number) = upper($2) LIMIT 1',
     [session.user.id, orderNumber],
   );
   if (!result.rowCount) notFound();
@@ -59,9 +64,19 @@ export default async function AdminOrderDetailPage({
   const total = Number(order.total);
   const status = String(order.status);
   const deliveryCharge = Number(order.delivery_charge);
+  const comboDiscount = items.reduce(
+    (sum, item) => sum + (Number(item.discount) || 0),
+    0,
+  );
+  const shirtBundleSavings = items.reduce(
+    (sum, item) => sum + (Number(item.bundleDiscount) || 0),
+    0,
+  );
   const placedAt = new Date(order.created_at);
   const itemCount = items.reduce(
-    (sum, item) => sum + (Number(item.quantity) || 0),
+    (sum, item) =>
+      sum +
+      (Number(item.quantity) || 0) * (Number(item.piece) >= 1 ? Number(item.piece) : 1),
     0,
   );
   const paymentMethod = order.payment_method || 'Cash on delivery';
@@ -113,7 +128,7 @@ export default async function AdminOrderDetailPage({
                 </span>
                 <span>
                   <Package />
-                  {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                  {itemCount} {itemCount === 1 ? 'piece' : 'pieces'}
                 </span>
               </div>
             </div>
@@ -151,6 +166,9 @@ export default async function AdminOrderDetailPage({
                       {items.map((item, index) => {
                         const quantity = Number(item.quantity) || 0;
                         const price = Number(item.price) || 0;
+                        const lineDiscount = Number(item.discount) || 0;
+                        const bundleDiscount = Number(item.bundleDiscount) || 0;
+                        const piece = Number(item.piece) >= 1 ? Number(item.piece) : 1;
                         return (
                           <tr key={`${item.sku || 'item'}-${index}`}>
                             <td>
@@ -180,11 +198,25 @@ export default async function AdminOrderDetailPage({
                             <td>
                               {item.color || 'Original'} /{' '}
                               {item.size || 'One size'}
+                              {piece > 1 && (
+                                <small className="order-piece-note">
+                                  {piece} pcs/pack · {quantity * piece} pieces
+                                </small>
+                              )}
+                              {bundleDiscount > 0 && (
+                                <small className="order-piece-note">
+                                  Shirt bundle −{money(bundleDiscount)}
+                                </small>
+                              )}
                             </td>
                             <td>{quantity}</td>
                             <td>{money(price)}</td>
                             <td className="order-total">
-                              {money(price * quantity)}
+                              {money(
+                                price * quantity -
+                                  lineDiscount -
+                                  bundleDiscount,
+                              )}
                             </td>
                           </tr>
                         );
@@ -202,6 +234,18 @@ export default async function AdminOrderDetailPage({
                   <span>Subtotal</span>
                   <span>{money(subtotal)}</span>
                 </div>
+                {comboDiscount > 0 && (
+                  <div className="order-summary-row">
+                    <span>Combo discount</span>
+                    <span>−{money(comboDiscount)}</span>
+                  </div>
+                )}
+                {shirtBundleSavings > 0 && (
+                  <div className="order-summary-row">
+                    <span>Shirt bundle · 3 single shirts</span>
+                    <span>−{money(shirtBundleSavings)}</span>
+                  </div>
+                )}
                 <div className="order-summary-row">
                   <span>Delivery</span>
                   <span>{money(deliveryCharge)}</span>
@@ -279,6 +323,26 @@ export default async function AdminOrderDetailPage({
                   </div>
                 </div>
               </section>
+
+              {order.note && (
+                <section className="dashboard-card order-detail-card">
+                  <div className="order-card-heading">
+                    <div>
+                      <p className="card-kicker">CUSTOMER NOTE</p>
+                      <h2>Note from the buyer</h2>
+                    </div>
+                  </div>
+                  <div className="order-info-list">
+                    <div className="order-info-row">
+                      <MessageSquare />
+                      <div>
+                        <small>Note</small>
+                        <span>{order.note}</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
 
               <section className="dashboard-card order-detail-card">
                 <div className="order-card-heading">

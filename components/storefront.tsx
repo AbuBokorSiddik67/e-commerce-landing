@@ -11,6 +11,16 @@ import {
   readCart,
   writeCart,
 } from '@/lib/cart';
+import {
+  isShirtCategory,
+  lineTotalsForPieces,
+  piecesFor,
+  piecesToComboForPieces,
+  qualifiesForShirtBundle,
+  roundMoney,
+  SHIRT_BUNDLE_QUANTITY,
+  shirtBundleDiscount,
+} from '@/lib/combo';
 import type { NavigationCategory } from '@/lib/store-navigation';
 import {
   ArrowRight,
@@ -41,6 +51,9 @@ type StoreProduct = {
   category: string;
   collection: string;
   stock: number;
+  piece: number;
+  comboPieces: number | null;
+  comboDiscount: number | null;
   variants: { color: string; images: string[]; sizes: string[] }[];
 };
 const CHECKOUT_KEY_STORAGE = 'rado-fashion-checkout-key';
@@ -194,12 +207,14 @@ export function Storefront({
   const [submitting, setSubmitting] = useState(false);
   const [placedOrder, setPlacedOrder] = useState('');
   const [placedOrderTotal, setPlacedOrderTotal] = useState(0);
+  const [placedOrderNote, setPlacedOrderNote] = useState('');
   const [deliveryArea, setDeliveryArea] = useState('');
   const [checkoutDraft, setCheckoutDraft] = useState({
     name: '',
     email: '',
     phone: '',
     address: '',
+    note: '',
   });
   const handledUrlRef = useRef(false);
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -213,12 +228,61 @@ export function Storefront({
   const deliveryCharge = deliveryCharges[deliveryArea] ?? 0;
   const cartCount = getCartCount(cartItems);
 
-  const subtotal = cartItems.reduce(
-    (total, item) =>
-      total + (item.product.salePrice ?? item.product.price) * item.quantity,
+  // Combo offers are evaluated per product (SKU), so different colours or
+  // sizes of the same product count towards the same piece threshold.
+  const piecesBySku = new Map<string, number>();
+  for (const item of cartItems) {
+    piecesBySku.set(
+      item.product.sku,
+      (piecesBySku.get(item.product.sku) || 0) +
+        piecesFor(item.product, item.quantity),
+    );
+  }
+  const cartLineTotals = cartItems.map((item) =>
+    lineTotalsForPieces(
+      item.product,
+      item.quantity,
+      piecesBySku.get(item.product.sku) || 0,
+    ),
+  );
+  const subtotal = roundMoney(
+    cartLineTotals.reduce((total, line) => total + line.gross, 0),
+  );
+  const comboDiscountTotal = roundMoney(
+    cartLineTotals.reduce((total, line) => total + line.discount, 0),
+  );
+  const shirtNetTotal = roundMoney(
+    cartItems.reduce(
+      (total, item, index) =>
+        isShirtCategory(item.product.category)
+          ? total + cartLineTotals[index].total
+          : total,
+      0,
+    ),
+  );
+  const shirtBundleApplies = qualifiesForShirtBundle(cartItems);
+  const shirtBundleSavings = shirtBundleDiscount(
+    shirtNetTotal,
+    shirtBundleApplies,
+  );
+  const discountTotal = roundMoney(comboDiscountTotal + shirtBundleSavings);
+  const totalPieces = cartLineTotals.reduce(
+    (total, line) => total + line.pieces,
     0,
   );
-  const cartTotal = subtotal + deliveryCharge;
+  const shirtUnits = cartItems.reduce(
+    (total, item) =>
+      isShirtCategory(item.product.category) ? total + item.quantity : total,
+    0,
+  );
+  const hasShirtLine = cartItems.some((item) =>
+    isShirtCategory(item.product.category),
+  );
+  const hasMultiPieceShirt = cartItems.some(
+    (item) => isShirtCategory(item.product.category) && item.product.piece > 1,
+  );
+  const shirtsNeeded = Math.max(0, SHIRT_BUNDLE_QUANTITY - shirtUnits);
+  const cartTotal = roundMoney(subtotal - discountTotal + deliveryCharge);
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedCollection, setSelectedCollection] = useState('');
@@ -327,12 +391,25 @@ export function Storefront({
           );
           setCartOpen(true);
           resetCheckoutKey();
+          // "Buy now" passes checkout=1 so the shopper lands directly on the
+          // delivery step with this exact product already in the bag.
+          if (params.get('checkout') === '1') {
+            setCheckoutOpen(true);
+            setCheckoutMessage('');
+          }
         }
       }
     }
     if (params.get('cart') === 'open') setCartOpen(true);
     const cleanParams = new URLSearchParams(params);
-    for (const key of ['addToBag', 'quantity', 'color', 'size', 'cart'])
+    for (const key of [
+      'addToBag',
+      'quantity',
+      'color',
+      'size',
+      'cart',
+      'checkout',
+    ])
       cleanParams.delete(key);
     const search = cleanParams.toString();
     window.history.replaceState(
@@ -437,6 +514,7 @@ export function Storefront({
           email: form.get('email'),
           phone: form.get('phone'),
           address: form.get('address'),
+          note: form.get('note'),
           deliveryArea,
           idempotencyKey,
           items: cartItems.map(({ product, quantity, color, size }) => ({
@@ -454,9 +532,20 @@ export function Storefront({
       }
       setPlacedOrder(result.orderNumber);
       setPlacedOrderTotal(Number(result.total) || cartTotal);
+      setPlacedOrderNote(
+        typeof form.get('note') === 'string'
+          ? String(form.get('note')).trim()
+          : '',
+      );
       setCartItems([]);
       setCheckoutOpen(false);
-      setCheckoutDraft({ name: '', email: '', phone: '', address: '' });
+      setCheckoutDraft({
+        name: '',
+        email: '',
+        phone: '',
+        address: '',
+        note: '',
+      });
       setDeliveryArea('');
       resetCheckoutKey();
     } catch {
@@ -640,6 +729,12 @@ export function Storefront({
                     })}
                   </strong>
                 </div>
+                {placedOrderNote && (
+                  <p className="confirmation-customer-note">
+                    <span>YOUR NOTE</span>
+                    {placedOrderNote}
+                  </p>
+                )}
                 <p className="confirmation-note">
                   We will call you shortly to confirm your delivery details.
                   Please keep the exact amount ready for our delivery partner.
@@ -653,6 +748,7 @@ export function Storefront({
                   onClick={() => {
                     setPlacedOrder('');
                     setPlacedOrderTotal(0);
+                    setPlacedOrderNote('');
                     setCartOpen(false);
                   }}
                 >
@@ -674,11 +770,16 @@ export function Storefront({
                 {!checkoutOpen && (
                   <>
                     <ul className="bag-list">
-                      {cartItems.map((item) => {
+                      {cartItems.map((item, index) => {
                         const key = cartItemKey(item);
                         const maximum = Math.min(
                           20,
                           Math.max(1, item.product.stock || 1),
+                        );
+                        const totals = cartLineTotals[index];
+                        const remainingForCombo = piecesToComboForPieces(
+                          item.product,
+                          piecesBySku.get(item.product.sku) || 0,
                         );
                         return (
                           <li key={key}>
@@ -698,7 +799,30 @@ export function Storefront({
                               <strong>{item.product.name}</strong>
                               <span>
                                 {item.color} · {item.size}
+                                {item.product.piece > 1
+                                  ? ` · ${item.product.piece} pcs/pack`
+                                  : ''}
                               </span>
+                              <span className="bag-piece-count">
+                                {totals.pieces}{' '}
+                                {totals.pieces === 1 ? 'piece' : 'pieces'}
+                              </span>
+                              {totals.discountPercent > 0 ? (
+                                <span className="bag-combo-saved">
+                                  Combo {totals.discountPercent}% off · saved ৳
+                                  {totals.discount.toLocaleString('en-BD', {
+                                    minimumFractionDigits: 2,
+                                  })}
+                                </span>
+                              ) : remainingForCombo > 0 ? (
+                                <span className="bag-combo-hint">
+                                  Add {remainingForCombo} more{' '}
+                                  {remainingForCombo === 1
+                                    ? 'piece'
+                                    : 'pieces'}{' '}
+                                  for {item.product.comboDiscount}% off
+                                </span>
+                              ) : null}
                               <div className="bag-quantity">
                                 <button
                                   type="button"
@@ -725,10 +849,7 @@ export function Storefront({
                             </div>
                             <b>
                               ৳
-                              {(
-                                (item.product.salePrice ?? item.product.price) *
-                                item.quantity
-                              ).toLocaleString('en-BD', {
+                              {totals.total.toLocaleString('en-BD', {
                                 minimumFractionDigits: 2,
                               })}
                             </b>
@@ -746,10 +867,33 @@ export function Storefront({
                     <div className="bag-total">
                       <span>
                         Subtotal · {cartCount}{' '}
-                        {cartCount === 1 ? 'item' : 'items'}
+                        {cartCount === 1 ? 'pack' : 'packs'} · {totalPieces}{' '}
+                        {totalPieces === 1 ? 'piece' : 'pieces'}
                       </span>
                       <strong>৳{subtotal.toLocaleString('en-BD')}</strong>
                     </div>
+                    {comboDiscountTotal > 0 && (
+                      <div className="bag-total bag-combo-total">
+                        <span>Combo savings</span>
+                        <strong>
+                          −৳
+                          {comboDiscountTotal.toLocaleString('en-BD', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </strong>
+                      </div>
+                    )}
+                    {shirtBundleSavings > 0 && (
+                      <div className="bag-total bag-combo-total">
+                        <span>Shirt bundle · 3 single shirts</span>
+                        <strong>
+                          −৳
+                          {shirtBundleSavings.toLocaleString('en-BD', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </strong>
+                      </div>
+                    )}
                     <div className="bag-total">
                       <span>Delivery</span>
                       <strong>
@@ -762,6 +906,17 @@ export function Storefront({
                       <span>Total</span>
                       <strong>৳{cartTotal.toLocaleString('en-BD')}</strong>
                     </div>
+                    {hasShirtLine && !shirtBundleApplies && (
+                      <p className="bag-bundle-hint">
+                        {hasMultiPieceShirt
+                          ? 'Shirt bundle applies only to single-piece shirts.'
+                          : shirtsNeeded > 0
+                            ? `Add ${shirtsNeeded} more ${
+                                shirtsNeeded === 1 ? 'shirt' : 'shirts'
+                              } to get any 3 shirts for ৳1,250.`
+                            : 'Shirt bundle applies to exactly 3 shirts.'}
+                      </p>
+                    )}
                     <button
                       type="button"
                       className="button-dark bag-checkout"
@@ -863,6 +1018,21 @@ export function Storefront({
                           }
                         />
                       </label>
+                      <label className="admin-field">
+                        Order note <small>(optional)</small>
+                        <textarea
+                          name="note"
+                          maxLength={500}
+                          placeholder="Anything we should know about this delivery?"
+                          value={checkoutDraft.note}
+                          onChange={(event) =>
+                            setCheckoutDraft((draft) => ({
+                              ...draft,
+                              note: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
                     </div>
                     <fieldset className="delivery-options">
                       <legend>Delivery area</legend>
@@ -908,10 +1078,33 @@ export function Storefront({
                       <div>
                         <span>
                           Items · {cartCount}{' '}
-                          {cartCount === 1 ? 'piece' : 'pieces'}
+                          {cartCount === 1 ? 'pack' : 'packs'} · {totalPieces}{' '}
+                          {totalPieces === 1 ? 'piece' : 'pieces'}
                         </span>
                         <strong>৳{subtotal.toLocaleString('en-BD')}</strong>
                       </div>
+                      {comboDiscountTotal > 0 && (
+                        <div className="checkout-combo-row">
+                          <span>Combo savings</span>
+                          <strong>
+                            −৳
+                            {comboDiscountTotal.toLocaleString('en-BD', {
+                              minimumFractionDigits: 2,
+                            })}
+                          </strong>
+                        </div>
+                      )}
+                      {shirtBundleSavings > 0 && (
+                        <div className="checkout-combo-row">
+                          <span>Shirt bundle · 3 single shirts</span>
+                          <strong>
+                            −৳
+                            {shirtBundleSavings.toLocaleString('en-BD', {
+                              minimumFractionDigits: 2,
+                            })}
+                          </strong>
+                        </div>
+                      )}
                       <div>
                         <span>Delivery charge</span>
                         <strong>

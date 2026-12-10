@@ -18,6 +18,9 @@ type StorefrontProduct = {
   category: string;
   collection: string;
   stock: number;
+  piece: number;
+  comboPieces: number | null;
+  comboDiscount: number | null;
   variants: ProductVariant[];
 };
 
@@ -33,7 +36,7 @@ export default async function HomePage() {
     const [result, navigation, collectionRows] = await Promise.all([
       owner
         ? pool.query(
-            'SELECT p.name, p.sku, p.price, p.sale_price, p.image_url, p.stock, p.category, p.collection, p.variants FROM store_products p JOIN "user" u ON u.id = p."userId" WHERE u.email = $1 AND p.status = $2 ORDER BY p.created_at DESC LIMIT 200',
+            'SELECT p.name, p.sku, p.price, p.sale_price, p.image_url, p.stock, p.piece, p.combo_pieces, p.combo_discount, p.category, p.collection, p.variants FROM store_products p JOIN "user" u ON u.id = p."userId" WHERE u.email = $1 AND p.status = $2 ORDER BY p.created_at DESC LIMIT 200',
             [owner, 'active'],
           )
         : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
@@ -64,6 +67,15 @@ export default async function HomePage() {
       category: row.category,
       collection: row.collection,
       stock: Number(row.stock),
+      piece: Number(row.piece) >= 1 ? Number(row.piece) : 1,
+      comboPieces:
+        row.combo_pieces === null || row.combo_pieces === undefined
+          ? null
+          : Number(row.combo_pieces),
+      comboDiscount:
+        row.combo_discount === null || row.combo_discount === undefined
+          ? null
+          : Number(row.combo_discount),
       variants: Array.isArray(row.variants) ? row.variants : [],
     }));
     if (collectionRows.rows.length) {

@@ -1,3 +1,10 @@
+import {
+  isShirtCategory,
+  lineTotalsForPieces,
+  qualifiesForShirtBundle,
+  roundMoney,
+  shirtBundleDiscount,
+} from '@/lib/combo';
 import { pool } from '@/lib/db';
 import type { ProductVariant } from '@/lib/product-types';
 import { isRateLimited, requestIp } from '@/lib/rate-limit';
@@ -39,6 +46,8 @@ export async function POST(request: Request) {
   const phoneDigits = phone.replace(/\D/g, '');
   const address =
     typeof body.address === 'string' ? body.address.trim().slice(0, 500) : '';
+  const note =
+    typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
   const idempotencyKey =
     typeof body.idempotencyKey === 'string'
       ? body.idempotencyKey.trim().slice(0, 100)
@@ -169,7 +178,7 @@ export async function POST(request: Request) {
     }
     const skuList = [...quantitiesBySku.keys()];
     const productResult = await client.query(
-      'SELECT id, sku, name, price, sale_price, stock, image_url, variants FROM store_products WHERE "userId" = $1 AND status = $2 AND sku = ANY($3::text[]) FOR UPDATE',
+      'SELECT id, sku, name, category, price, sale_price, stock, piece, combo_pieces, combo_discount, image_url, variants FROM store_products WHERE "userId" = $1 AND status = $2 AND sku = ANY($3::text[]) FOR UPDATE',
       [userId, 'active', skuList],
     );
     if (productResult.rowCount !== skuList.length) {
@@ -209,22 +218,105 @@ export async function POST(request: Request) {
       if (Number(product.stock) < quantity)
         throw new Error(`Not enough stock for ${product.name}.`);
     }
-    const items = requestedLines.map((line) => {
+    // Combo thresholds are per product (SKU), so different colours or sizes
+    // of the same product count towards the same offer.
+    const piecesBySku = new Map<string, number>();
+    for (const [sku, quantity] of quantitiesBySku) {
+      const product = productsBySku.get(sku)!;
+      const piece = Number(product.piece) >= 1 ? Number(product.piece) : 1;
+      piecesBySku.set(sku, piece * quantity);
+    }
+    const linePricing = requestedLines.map((line) => {
       const product = productsBySku.get(line.sku)!;
+      const piece = Number(product.piece) >= 1 ? Number(product.piece) : 1;
+      const comboPieces =
+        product.combo_pieces === null || product.combo_pieces === undefined
+          ? null
+          : Number(product.combo_pieces);
+      const comboDiscount =
+        product.combo_discount === null || product.combo_discount === undefined
+          ? null
+          : Number(product.combo_discount);
+      const totals = lineTotalsForPieces(
+        {
+          price: Number(product.price),
+          salePrice:
+            product.sale_price === null || product.sale_price === undefined
+              ? null
+              : Number(product.sale_price),
+          piece,
+          comboPieces,
+          comboDiscount,
+        },
+        line.quantity,
+        piecesBySku.get(line.sku) ?? 0,
+      );
+      return { line, product, piece, totals };
+    });
+
+    // Automatic shirt bundle: exactly 3 single shirts cost ৳1,250 in total.
+    const shirtEntries = linePricing
+      .map((entry, index) => ({ ...entry, index }))
+      .filter((entry) => isShirtCategory(String(entry.product.category)));
+    const shirtBundleEligible = qualifiesForShirtBundle(
+      shirtEntries.map((entry) => ({
+        quantity: entry.line.quantity,
+        product: {
+          category: String(entry.product.category),
+          piece: entry.piece,
+        },
+      })),
+    );
+    const shirtNetTotal = roundMoney(
+      shirtEntries.reduce((sum, entry) => sum + entry.totals.total, 0),
+    );
+    const shirtBundleSavings = shirtBundleDiscount(
+      shirtNetTotal,
+      shirtBundleEligible,
+    );
+    const bundleAllocations = new Map<number, number>();
+    if (shirtBundleSavings > 0 && shirtNetTotal > 0) {
+      let remaining = shirtBundleSavings;
+      shirtEntries.forEach((entry, position) => {
+        const allocation =
+          position === shirtEntries.length - 1
+            ? remaining
+            : roundMoney(
+                (shirtBundleSavings * entry.totals.total) / shirtNetTotal,
+              );
+        bundleAllocations.set(entry.index, allocation);
+        remaining = roundMoney(remaining - allocation);
+      });
+    }
+
+    const items = linePricing.map(({ line, product, piece, totals }, index) => {
+      const bundleDiscount = bundleAllocations.get(index) || 0;
       return {
         sku: line.sku,
         name: product.name,
+        category: String(product.category),
         color: line.color,
         size: line.size,
         quantity: line.quantity,
-        price: Number(product.sale_price ?? product.price),
+        piece,
+        price: totals.unitPrice,
+        discount: totals.discount,
+        bundleDiscount,
+        total: roundMoney(totals.total - bundleDiscount),
         image: product.image_url || '',
       };
     });
 
-    const subtotal = items.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0,
+    // `subtotal` stays the pre-discount value so the order record is auditable;
+    // combo and shirt-bundle savings are stored separately and subtracted.
+    const subtotal = roundMoney(
+      items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    );
+    const discountTotal = roundMoney(
+      items.reduce(
+        (sum, item) => sum + item.discount + item.bundleDiscount,
+        0,
+      ),
     );
 
     const deliveryArea =
@@ -245,7 +337,7 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
-    const total = subtotal + deliveryCharge;
+    const total = roundMoney(subtotal - discountTotal + deliveryCharge);
     for (const [sku, quantity] of quantitiesBySku)
       await client.query(
         'UPDATE store_products SET stock = stock - $3, updated_at = now() WHERE "userId" = $1 AND sku = $2',
@@ -253,7 +345,7 @@ export async function POST(request: Request) {
       );
     const orderNumber = `JEN-${randomBytes(4).toString('hex').toUpperCase()}`;
     await client.query(
-      'INSERT INTO store_orders (id, "userId", order_number, customer_name, customer_email, subtotal, total, status, delivery_charge, customer_phone, shipping_address, items, payment_method, idempotency_key) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)',
+      'INSERT INTO store_orders (id, "userId", order_number, customer_name, customer_email, subtotal, total, status, delivery_charge, customer_phone, shipping_address, items, payment_method, idempotency_key, note, discount_total) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15)',
       [
         userId,
         orderNumber,
@@ -268,6 +360,8 @@ export async function POST(request: Request) {
         JSON.stringify(items),
         'Cash on delivery',
         idempotencyKey || null,
+        note || null,
+        discountTotal,
       ],
     );
     await client.query('COMMIT');

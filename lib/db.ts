@@ -47,11 +47,12 @@ export const storeProducts = pgTable('store_products', {
   price: numeric('price', { precision: 10, scale: 2 }).notNull(), salePrice: numeric('sale_price', { precision: 10, scale: 2 }), stock: integer('stock').notNull(), status: text('status').notNull(), imageUrl: text('image_url'),
   collection: text('collection').notNull().default('New arrivals'), description: text('description').notNull().default(''),
   variants: jsonb('variants').$type<{ color: string; images: string[]; sizes: string[] }[]>().notNull().default([]),
+  piece: integer('piece').notNull().default(1), comboPieces: integer('combo_pieces'), comboDiscount: numeric('combo_discount', { precision: 5, scale: 2 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 export const storeOrders = pgTable('store_orders', {
   id: text('id').primaryKey(), userId: text('userId').notNull(), orderNumber: text('order_number').notNull(), customerName: text('customer_name').notNull(),
-  customerEmail: text('customer_email'), total: numeric('total', { precision: 10, scale: 2 }).notNull(), status: text('status').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  customerEmail: text('customer_email'), total: numeric('total', { precision: 10, scale: 2 }).notNull(), status: text('status').notNull(), note: text('note'), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 export const storeSettings = pgTable('store_settings', {
   userId: text('userId').primaryKey(), storeName: text('store_name').notNull(), storeUrl: text('store_url').notNull(), contactEmail: text('contact_email').notNull(),

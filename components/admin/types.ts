@@ -10,6 +10,9 @@ export type AdminProduct = {
   price: number
   salePrice: number | null
   stock: number
+  piece: number
+  comboPieces: number | null
+  comboDiscount: number | null
   status: string
   image: string
   variants: ProductVariant[]

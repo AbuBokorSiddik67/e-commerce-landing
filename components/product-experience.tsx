@@ -1,25 +1,35 @@
 'use client';
 
 import { addCartLine } from '@/lib/cart';
+import {
+  isShirtCategory,
+  SHIRT_BUNDLE_PRICE,
+} from '@/lib/combo';
 import type { ProductVariant } from '@/lib/product-types';
 import { ArrowRight, Check, Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 type Product = {
   name: string;
   sku: string;
+  category: string;
   collection: string;
   description: string;
   price: number;
   salePrice: number | null;
   stock: number;
+  piece: number;
+  comboPieces: number | null;
+  comboDiscount: number | null;
   image: string;
   variants: ProductVariant[];
 };
 
 export function ProductExperience({ product }: { product: Product }) {
+  const router = useRouter();
   const variants = product.variants.length
     ? product.variants
     : [
@@ -42,6 +52,16 @@ export function ProductExperience({ product }: { product: Product }) {
       ? [product.image]
       : [];
   const primaryImage = gallery[Math.min(activeImage, gallery.length - 1)];
+  const piece = product.piece >= 1 ? product.piece : 1;
+  const comboPieces =
+    product.comboPieces && product.comboPieces > piece
+      ? product.comboPieces
+      : null;
+  const comboDiscount =
+    comboPieces && product.comboDiscount && product.comboDiscount > 0
+      ? product.comboDiscount
+      : null;
+  const comboPacks = comboPieces ? Math.ceil(comboPieces / piece) : 0;
 
   function selectColor(color: string) {
     const nextVariant =
@@ -60,6 +80,19 @@ export function ProductExperience({ product }: { product: Product }) {
       size: selectedSize,
     });
     setAdded(true);
+  }
+
+  function buyNow() {
+    // Let the storefront add the exact selection and jump straight to the
+    // delivery step, so "Buy now" never depends on the local bag state.
+    const params = new URLSearchParams({
+      addToBag: product.sku,
+      quantity: String(quantity),
+      color: selectedColor,
+      size: selectedSize,
+      checkout: '1',
+    });
+    router.push(`/?${params.toString()}`);
   }
 
   return (
@@ -133,6 +166,23 @@ export function ProductExperience({ product }: { product: Product }) {
           )}{' '}
           <span>BDT</span>
         </p>
+        <div className="detail-piece-info">
+          <span>
+            {piece === 1 ? 'Single piece' : `${piece}-piece pack`}
+          </span>
+          {comboPieces && comboDiscount && (
+            <span className="detail-combo-offer">
+              Combo: buy {comboPieces} pieces ({comboPacks}{' '}
+              {comboPacks === 1 ? 'pack' : 'packs'}) and save {comboDiscount}%
+            </span>
+          )}
+          {isShirtCategory(product.category) && (
+            <span className="detail-combo-offer">
+              Shirt bundle: any 3 single shirts for ৳
+              {SHIRT_BUNDLE_PRICE.toLocaleString('en-BD')}
+            </span>
+          )}
+        </div>
         <p className="detail-description">
           {product.description ||
             'A considered everyday essential, thoughtfully made with ease and longevity in mind.'}
@@ -179,7 +229,7 @@ export function ProductExperience({ product }: { product: Product }) {
         </fieldset>
         <p className="detail-stock">
           {product.stock > 0
-            ? 'In stock — ready to find its way to you'
+            ? `In stock — ${product.stock} ${product.stock === 1 ? 'pack' : 'packs'} (${product.stock * piece} ${product.stock * piece === 1 ? 'piece' : 'pieces'}) ready to find their way to you`
             : 'Currently out of stock'}
         </p>
         <div className="product-purchase">
@@ -209,13 +259,22 @@ export function ProductExperience({ product }: { product: Product }) {
             </button>
           </div>
           {product.stock > 0 ? (
-            <button
-              type="button"
-              className="button-dark detail-add-button"
-              onClick={addToBag}
-            >
-              <ShoppingBag /> Add to bag
-            </button>
+            <>
+              <button
+                type="button"
+                className="button-dark detail-add-button"
+                onClick={addToBag}
+              >
+                <ShoppingBag /> Add to bag
+              </button>
+              <button
+                type="button"
+                className="detail-buy-button"
+                onClick={buyNow}
+              >
+                Buy now <ArrowRight />
+              </button>
+            </>
           ) : (
             <button className="button-dark detail-add-button" disabled>
               Out of stock
@@ -226,8 +285,8 @@ export function ProductExperience({ product }: { product: Product }) {
           <div className="detail-add-feedback" role="status">
             <Check aria-hidden="true" />
             <span>
-              {quantity} {quantity === 1 ? 'piece' : 'pieces'} added to your
-              bag.
+              {quantity * piece}{' '}
+              {quantity * piece === 1 ? 'piece' : 'pieces'} added to your bag.
             </span>
             <Link href="/?cart=open">View bag</Link>
           </div>

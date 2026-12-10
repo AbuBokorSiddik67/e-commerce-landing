@@ -85,6 +85,7 @@ export function ProductsPanel({
               <th>CATEGORY</th>
               <th>PRICE</th>
               <th>IN STOCK</th>
+              <th>PIECES</th>
               <th>STATUS</th>
               <th>
                 <span className="sr-only">Actions</span>
@@ -133,7 +134,17 @@ export function ProductsPanel({
                       </>
                     )}
                   </td>
-                  <td>{product.stock} units</td>
+                  <td>
+                    {product.stock} {product.stock === 1 ? 'pack' : 'packs'}
+                  </td>
+                  <td>
+                    {product.piece}/pack
+                    {product.comboPieces && product.comboDiscount ? (
+                      <small className="table-combo-note">
+                        {product.comboPieces} pcs · {product.comboDiscount}% off
+                      </small>
+                    ) : null}
+                  </td>
                   <td>
                     <span
                       className={`status-badge ${product.status === 'Low stock' ? 'status-low' : 'status-active'}`}
@@ -164,7 +175,7 @@ export function ProductsPanel({
               ))
             ) : (
               <tr>
-                <td className="empty-table" colSpan={8}>
+                <td className="empty-table" colSpan={9}>
                   No products match your search or filter.
                 </td>
               </tr>
