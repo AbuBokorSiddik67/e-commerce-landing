@@ -5736,6 +5736,19 @@ select:focus-visible {
     font-size: clamp(36px, 10vw, 48px);
     margin: 11px 0;
   }
+  .product-detail-copy .product-purchase {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+  .product-detail-copy .detail-add-button {
+    min-width: 0;
+    width: 100%;
+  }
+  .product-detail-copy .detail-buy-button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
   .product-breadcrumb {
     gap: 7px;
     padding: 17px 16px;
@@ -5767,7 +5780,7 @@ select:focus-visible {
     gap: 8px;
   }
   .product-detail-copy .detail-add-button {
-    min-width: 140px;
+    min-width: 0;
     padding: 0 12px;
   }
   .product-gallery-thumbnails button {
