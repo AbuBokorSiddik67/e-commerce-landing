@@ -1,6 +1,7 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
+import GoogleTagManager from '../components/GoogleTagManager';
 
 export const metadata: Metadata = {
   title: 'RADO-FASHION — Considered modestwear',
@@ -55,6 +56,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased">
+        <GoogleTagManager />
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
